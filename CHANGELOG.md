@@ -1,0 +1,202 @@
+# NetAudit – historia wersji
+
+Numer zainstalowanej wersji widać w pasku tytułu aplikacji, w oknie „O programie”, w logu i stopce raportu
+oraz po wpisaniu: `python3 ~/.local/share/netaudit/app/netaudit.py --version`.
+
+## 0.19.0
+
+**Przestarzałe biblioteki JavaScript z podatnościami.**
+
+- Przy skanie kodu strony (część testu „listowanie i wystawione pliki”) NetAudit rozpoznaje teraz wersje bibliotek JS – z nazwy pliku i z typowych banerów: jQuery, jQuery UI, Bootstrap, AngularJS, Vue.js, Lodash, Moment.js, Handlebars, DOMPurify, Axios, Underscore.
+- Wykryta wersja jest dopasowywana do lokalnej bazy CVE (tak jak wersje usług i wtyczek). Znalezisko „Przestarzała biblioteka JS z podatnościami” podaje listę CVE, maksymalny CVSS, EPSS i oznaczenie CISA KEV; waga liczona jak dla usług (KEV → krytyczne).
+- Sprawdzane są też biblioteki ładowane z CDN – wersję bierzemy z adresu pliku, samego pliku z obcego hosta nie pobieramy.
+- Zgłaszane są tylko biblioteki, dla których w bazie są realne CVE pasujące do wersji – bez bazy CVE nic się nie dorzuca.
+- Instrukcja naprawy: aktualizacja gałęzi, podbicie zależności/podmiana pliku, przy motywach WordPress aktualizacja motywu.
+
+## 0.18.0
+
+**Kontekst oceny wag: internet vs sieć wewnętrzna.**
+
+- Nowe pole w profilu **Kontekst** (i opcja `--context` w wierszu poleceń):
+  - **Automatycznie** (domyślnie, jak dotąd): adresy publiczne oceniane jak w internecie, prywatne łagodniej;
+  - **Jak w internecie**: wszystkie hosty traktowane jak wystawione na zewnątrz (wyższe wagi);
+  - **Sieć wewnętrzna**: wagi znalezisk zależnych od samej dostępności (bazy „dostępne z sieci”, RDP, FTP/Telnet, VNC, memcached, IPMI, SNMP z domyślną community, panele administracyjne i strony statusu) obniżane o jeden stopień, z notą „sieć wewnętrzna – zależy od modelu zagrożeń”.
+- Niezmienione w każdym kontekście zostają rzeczy groźne niezależnie od miejsca: usługi bez uwierzytelniania (Redis, MongoDB, Elasticsearch), Docker API bez TLS, SMBv1, znane CVE, wystawione pliki, kopie, zrzuty i sekrety w kodzie strony.
+- Kontekst jest widoczny w podglądzie wyników i w nagłówku raportu HTML.
+- Nota przy podniesionej wadze zmieniona z „adres publiczny” na „wystawione do internetu – waga podniesiona”.
+
+## 0.17.1
+
+- Poprawka: po zakończeniu skanu podgląd wyników i eksport raportu zostawały na **poprzednio otwartym (starym) skanie**. Skutek: raport zapisywał się ze starą datą i godziną w nazwie, pokazywał starą wersję aplikacji w stopce i nie zawierał nowych znalezisk, mimo że nowy skan był poprawnie zapisany w historii. Teraz po skanie od razu pokazywany jest jego wynik.
+
+## 0.17.0
+
+**Wykrywanie sekretów w kodzie strony (wnioski z pentestu Contract Hub).**
+
+- Nowe znalezisko: **klucz/token dostępowy zaszyty w kodzie wysyłanym do przeglądarki** (HTML i pliki JS strony). Skaner pobiera pliki JS, których używa strona, i szuka w nich kluczy API, tokenów i haseł – także klucza podanego w adresie żądania (np. `?action=load&key=…`, jak w pentescie). Rozpoznaje m.in. klucze AWS/Google/Stripe, tokeny Slack/GitHub/JWT i klucze prywatne (te jako krytyczne). Dowód pokazuje zamaskowany fragment, bez ujawniania sekretu. Filtr odsiewa placeholdery (`your_api_key` itp.).
+- Nowe znalezisko INFO: **endpointy backendu widoczne w kodzie strony** (np. z parametrem `action=`) – tylko wypisane do ręcznego sprawdzenia. Skaner ich **nie odpytuje**, żeby niczego nie zmienić.
+- Bazy danych wystawione do internetu (MySQL, PostgreSQL, MS SQL, Oracle, Mongo, Redis, memcached) na adresie publicznym są podnoszone do wagi krytycznej (było już dla większości – teraz spójnie, także w trybie wiersza poleceń).
+- Instrukcje naprawy dla nowych znalezisk: przeniesienie sekretu na serwer, wymiana i odwołanie ujawnionego klucza, ręczne sprawdzenie autoryzacji endpointów.
+
+## 0.16.1
+
+- Raporty zapisują się z nazwą `nazwa-skanu_RRRR-MM-DD_GGMM` (bez nazwy skanu – cele), np. `Serwery_publiczne_2026-12-15_0300.html`, zamiast `netaudit_…`. Dotyczy aplikacji (raport skanu, eksport JSON, raport hosta: `nazwa-hosta_data_godzina`) i wersji serwerowej.
+
+## 0.16.0
+
+**Wersja serwerowa – skany z terminala i z harmonogramu.**
+
+- Nowe polecenie `netaudit-server` (instalator `install-server.sh` dla Debiana/Ubuntu, bez interfejsu graficznego):
+  - skan według profilu albo podanych celów;
+  - raport HTML (PL, EN albo oba) i plik `zmiany.txt` w katalogu raportów, z dowiązaniem `ostatni`;
+  - historia skanów, ponowne tworzenie raportu, aktualizacja bazy CVE, `status`.
+- Harmonogram przez systemd: `schedule set PROFIL daily|weekly|monthly|"termin OnCalendar"`. Skan pominięty przy wyłączonym serwerze rusza po starcie. Osobny timer codziennie aktualizuje bazę CVE.
+- Podsumowanie zmian względem poprzedniego skanu tych samych celów:
+  - nowe i rozwiązane znaleziska;
+  - nowe i zamknięte porty;
+  - zmienione wersje usług;
+  - nowe i znikające hosty.
+- Powiadomienia: polecenie `hook` uruchamiane po skanie, gdy coś się zmieniło (np. mail, ntfy), ze zmiennymi `NETAUDIT_*`.
+- Jeden skan naraz (blokada). Opcje: `--fail-on WAGA` (kod 2 przy nowych ważnych znaleziskach), `--keep N` (ile skanów trzymać).
+- Profile i pliki skanów w tym samym formacie co w aplikacji: `profile-import` wczytuje `profiles.json` z aplikacji, a skany z serwera można skopiować do historii aplikacji.
+- Silnik skanu wydzielony z aplikacji okienkowej do `netaudit_core.py` – obie wersje skanują identycznie.
+- Log skanu podaje czas każdego etapu (nmap, rozpoznawanie produktów, pliki, testy dodatkowe).
+- Opis: `README_SERVER.md`.
+
+## 0.15.0
+
+**Wagi dopasowane do realnego ryzyka** (uwagi z prawdziwego skanu osTicket za HAProxy).
+
+- TLS – łańcuch certyfikatu: rozróżnienie trzech sytuacji zamiast jednego „krytycznego”:
+  - łańcuch odrzucany tylko przez część magazynów zaufania, a przeglądarki (Mozilla/Microsoft) go akceptują – np. serwer dosyła certyfikaty root → **Niskie/Średnie**, z listą, kto odrzuca, a kto akceptuje i dlaczego;
+  - brak certyfikatu pośredniego → **Wysokie**;
+  - certyfikat niezaufany wszędzie (samopodpisany, wygasły) → **Wysokie/Krytyczne**.
+- Instrukcja dla „dosłanego roota”: jak rozpoznać root w `openssl -showcerts`, ile certyfikatów ma być w pliku (2), kolejność w PEM HAProxy.
+- TLS – ogólna ocena: pokazuje powód z testssl (np. „ograniczona do T: Issues with chain of trust…”) i nigdy nie ma wyższej wagi niż najpoważniejsze znalezisko TLS na tym porcie (to pochodna, nie osobny problem).
+- TLS – BREACH: waga Niskie (wymaga podsłuchu ofiary i tysięcy zapytań).
+- web.config: waga zależy od treści. Same reguły IIS (np. plik dołączany do osTicket) → **Niskie** „bez haseł”, z listą sekcji; connection string z hasłem / klucze w appSettings → **Wysokie**; machineKey → **Krytyczne**. Instrukcja: blokada `FilesMatch` zamiast kasowania (plik wraca przy aktualizacji).
+- Strony logowania: `/login.php`, `/account.php` itp. (portal klienta) to teraz **Info** „strona logowania użytkowników”, a nie „panel administracyjny”. Prawdziwe panele (/scp, phpMyAdmin, /admin…) bez zmian.
+- testssl z kilkoma certyfikatami na porcie (`<hostCert#N>`) jest poprawnie rozpoznawany.
+- Maskowanie w dowodach obejmuje też `validationKey`/`decryptionKey`.
+
+## 0.14.0
+
+**Konkretne znaleziska i konkretne instrukcje naprawy.**
+
+- Raport zawsze pokazuje kolumnę „Co dokładnie znaleziono” – także gdy problem dotyczy jednego hosta (wcześniej szczegóły były wtedy ukryte, zostawał sam tytuł).
+- Dowód przy każdym znalezisku WWW: adres, kod HTTP, typ i rozmiar odpowiedzi oraz fragment treści – z zamaskowanymi hasłami, kluczami i skrótami (także w XML i JSON).
+- „Sprawdź sam”: gotowe polecenia (curl, openssl, testssl, nmap) do samodzielnego potwierdzenia każdego znaleziska.
+- Okno wyników: panel szczegółów pod listą znalezisk (Znaleziska, Rozwiązane, strona hosta) – co dokładnie wykryto, dowód, dlaczego to ważne, jak naprawić, polecenia do sprawdzenia.
+- Konkretne instrukcje dla TLS: niezaufany łańcuch (brak certyfikatu pośredniego – Apache fullchain, kolejność PEM w HAProxy), ocena ogólna (co oznaczają litery T i M), BREACH, niezgodna nazwa, wygasający certyfikat; oraz dla portów widzianych przez Shodan.
+- Znaleziska o plikach podają, pod jakim adresem je sprawdzono (`[sprawdzono pod: …]`).
+
+## 0.13.1 – 2026-12-02
+- Mniej fałszywych alarmów za reverse proxy (HAProxy) i w aplikacjach odpowiadających na każdy adres:
+  testy plików nie podążają za przekierowaniami (przekierowanie na logowanie to nie plik), odrzucają strony
+  HTML/CSS/JS, a każdy kandydat jest porównywany z odpowiedzią na nieistniejący plik o tym samym rozszerzeniu.
+  Zaostrzone wzorce dla .htaccess, .htpasswd, web.config i plików z hasłami.
+- Każde znalezisko z testów WWW podaje adres, pod którym je sprawdzono.
+- Nowa informacja, gdy skan po adresie IP trafia na certyfikat wystawiony na nazwy domen (reverse proxy / vhosty) –
+  wtedy wyniki WWW dotyczą tylko strony domyślnej. Przy skanie po nazwie nagłówek wyników przypomina, że porty
+  dotyczą całego adresu IP.
+
+## 0.13.0 – 2026-12-02
+- Pełny spis plików przy włączonym listowaniu: gdy katalog (także główny) pokazuje listę plików, skaner przechodzi
+  po nim rekurencyjnie (do 150 katalogów, 6 poziomów), zbiera wszystkie widoczne pliki i dzieli je na kategorie:
+  klucze i certyfikaty, zrzuty baz, pliki konfiguracyjne, archiwa i kopie, dokumenty i arkusze, logi, kod.
+  Dla każdej kategorii sprawdza, czy pliki faktycznie da się pobrać. Pełna lista plików jest w logu skanu.
+- Kod PHP oddawany jako tekst wykryty w ten sposób trafia do znaleziska „Serwer nie wykonuje PHP”.
+
+## 0.12.1 – 2026-12-02
+- Ogólne wykrywanie plików wystawionych przez błędną konfigurację serwera, niezależnie od rozpoznanej aplikacji:
+  kopie plików konfiguracyjnych (.bak, ~, .old, .save – oddawane jako tekst z hasłami), pliki ukryte (.htaccess,
+  .htpasswd, .git, .svn/.hg), pliki z danymi dostępowymi (config.json/yml, appsettings.json, web.config,
+  sftp.json z edytora, docker-compose.yml), zrzuty baz (.sql), archiwa kopii strony (.zip/.tar.gz), logi.
+- Sprawdzenie, czy serwer w ogóle wykonuje PHP (skrypty z linków na stronie) i czy obok nich leżą ich kopie.
+- Test ma teraz ok. 100–130 zapytań na stronę; wszystkie znaleziska potwierdzane treścią pliku.
+
+## 0.12.0 – 2026-12-02
+- Nowy test „Sprawdzaj listowanie katalogów i wystawione pliki” (domyślnie włączony, ok. 25–35 zapytań na stronę,
+  bezpieczny także w LAN): wykrywa listowanie katalogów („Index of /”) – osobno katalogi statyczne, katalogi
+  aplikacji i katalogi z danymi (include, uploads, backup…) – oraz dostępne pliki .env, .git, phpinfo, server-status.
+- Testy zależne od aplikacji: osTicket (czy include/ost-config.php jest zablokowany – jeśli nie, .htaccess jest
+  ignorowany przez AllowOverride None; pozostawiony katalog setup/; panel /scp i /api dostępne z internetu),
+  WordPress, Nextcloud/ownCloud, phpMyAdmin. Nowa reguła rozpoznawania osTicket.
+- Znaleziska potwierdzane treścią odpowiedzi; serwery zwracające 200 na wszystko nie dają fałszywych alarmów.
+
+## 0.11.1 – 2026-11-03
+- Ostrzeżenie przed startem, gdy testy WWW (HTTP, WordPress, testssl.sh, nuclei) są włączone dla podsieci lub
+  zakresu adresów – w LAN trafiają na drukarki, kamery i panele urządzeń i potrafią trwać godzinami.
+  Do wyboru: „Skanuj bez testów WWW”, „Kontynuuj z testami WWW” albo „Anuluj”.
+
+## 0.11.0 – 2026-11-03
+- Trzy zakładki: „Skanowanie”, „Wyniki”, „Hosty”. Skan działa w tle – w tym czasie można przeglądać historię
+  i hosty; postęp widać w pasku tytułu, po zakończeniu przycisk „Pokaż wyniki”.
+- Profile skanów: zapis parametrów z nazwą i kategorią, ulubione na górze listy, data ostatniego uruchomienia.
+  Każdy skan z historii można powtórzyć jednym kliknięciem, wczytać do formularza albo zapisać jako profil.
+- Historia z wyszukiwarką i filtrem kategorii; nowa podzakładka „Trend” (kolejne skany tych samych celów),
+  trend także w raporcie HTML skanu.
+- Zakładka „Hosty”: każdy host ze wszystkich skanów – aktualne problemy, historia portów (pierwszy raz /
+  ostatnio), historia skanów i osobny raport HTML hosta.
+- Limit czasu pojedynczego skryptu nmapa (domyślnie 10 min) i podpowiedź, gdy skan „stoi” na 99% w fazie NSE.
+- Nazwy wpisane przez użytkownika (skany, profile, kategorie, hosty) nie są tłumaczone w wersji angielskiej.
+
+## 0.10.0 – 2026-11-03
+- Angielska wersja językowa: interfejs, raporty HTML, opisy znalezisk i instrukcje naprawy, komunikaty,
+  wersja terminalowa (`--lang en`) i instalator. Przełącznik PL/EN w pasku tytułu (domyślnie język systemu).
+- Znaleziska zapisują się wewnętrznie po polsku jako stabilne klucze – po zmianie języka także stare skany
+  z historii wyświetlają się w nowym języku, a porównania między skanami działają dalej.
+
+## 0.9.4 – 2026-11-03
+- Pole „Dodatkowo”: porty sprawdzane oprócz zestawu 100/1000 najpopularniejszych (np. panel DSM na własnym porcie).
+  Zestaw portów liczony identycznie jak w nmapie.
+- Porty w stanie „open|filtered” (typowe dla UDP za zaporą – brak odpowiedzi) nie są już pokazywane jako otwarte.
+- Poprawiony układ formularza (bez pustych odstępów).
+
+## 0.9.3 – 2026-11-03
+- Naprawiony zapis raportu HTML, gdy skan ma wyłącznie znaleziska informacyjne (INFO) – wcześniej kończył się błędem.
+- Raport bez problemów ma czytelne podsumowanie; filtr „Info” w raporcie.
+
+## 0.9.2 – 2026-11-03
+- Naprawiony brak postępu podczas skanu: nmap wypisuje postęp tylko do terminala, więc jest teraz uruchamiany
+  w pseudoterminalu. Pasek pokazuje procent i szacowany czas do końca, log aktualizuje się na bieżąco.
+
+## 0.9.1 – 2026-11-03
+- Log zapisywany na dysk także wtedy, gdy skan się nie powiedzie lub nic nie znajdzie (ścieżka w komunikacie).
+- Na ekranie postępu: „Kopiuj log do schowka” i „Otwórz folder z logami”.
+
+## 0.9.0 – 2026-11-03
+- Wersjonowanie: numer wersji w aplikacji, logu, raporcie, danych skanu i instalatorze; ten plik.
+- Pole „Hosty”: automatyczne pomijanie pingu (-Pn) dla pojedynczych adresów, nazw domen i adresów publicznych –
+  naprawia „brak hostów” przy skanie z internetu, gdy zapora blokuje ping.
+- Czytelne komunikaty, gdy skan nie znajdzie hostów lub otwartych portów.
+
+## 0.8.0
+- Diagnostyka rozpoznawania produktów w logu (co skaner zobaczył pod każdym adresem).
+- Rozpoznawanie Synology DSM przez publiczne API (`/webapi/query.cgi`) i ścieżki względne.
+- Zakładka „Log skanu” w wynikach; log zapisywany razem ze skanem.
+
+## 0.7.0
+- Rozpoznawanie produktów jak atakujący (~40 reguł: NAS-y, bramy VPN, Exchange, ESXi, panele, aplikacje WWW).
+- Luki z katalogu CISA KEV dla rozpoznanego produktu, także bez znajomości wersji.
+- Dopasowanie CVE dla firmware'u urządzeń; daty końca wsparcia (endoflife.date + wbudowane).
+- Opcjonalny widok Shodan InternetDB. Nowy format bazy CVE (wymaga pełnej aktualizacji).
+
+## 0.6.0
+- Sekcja „Serwery WWW i internetowe”: TLS (nmap / testssl.sh), HTTP, WordPress, nuclei.
+- Wyższe wagi dla adresów publicznych, skan IPv6.
+
+## 0.5.0
+- Źródło CVE do wyboru: lokalna baza (offline) lub vulners.com (online).
+
+## 0.4.0
+- Lokalna baza CVE offline (NVD + CISA KEV + EPSS), opcje DNS.
+
+## 0.3.0
+- Przejrzysty raport HTML: problemy grupowane według rodzaju, instrukcje naprawy, hosty według ryzyka.
+
+## 0.2.0
+- Aplikacja okienkowa GTK dla Linux Mint, historia skanów, porównanie z poprzednim skanem.
+
+## 0.1.0
+- Skaner terminalowy oparty na nmapie.

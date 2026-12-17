@@ -1,0 +1,659 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+NetAudit – silnik skanu bez interfejsu (wspólny dla aplikacji okienkowej i wersji serwerowej).
+NetAudit – scan engine without a user interface (shared by the desktop app and the server edition).
+
+Katalog danych: $XDG_DATA_HOME/netaudit (domyślnie ~/.local/share/netaudit); wersja serwerowa ustawia
+XDG_DATA_HOME przed importem, np. na /var/lib.
+"""
+import datetime as dt
+import fcntl
+import json
+import os
+import pty
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import termios
+import threading
+import time
+import uuid
+
+APP_DIR = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, APP_DIR)
+import netaudit as na  # noqa: E402
+import netaudit_cvedb as cdb  # noqa: E402
+import netaudit_external as ext  # noqa: E402
+import netaudit_fingerprint as fp  # noqa: E402
+import netaudit_exposure as exq  # noqa: E402
+
+DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "netaudit")
+SCAN_DIR = os.path.join(DATA_DIR, "scans")
+RAW_DIR = os.path.join(DATA_DIR, "raw")
+SETTINGS = os.path.join(DATA_DIR, "settings.json")
+PROG_RX = re.compile(r"([A-Za-z][\w ]*?) Timing: About ([\d.]+)% done")
+ETA_RX = re.compile(r"\((\d+:\d\d:\d\d) remaining\)")
+
+
+def _direct(fn, *a):
+    """Wywołanie zwrotne bez pętli GTK (wersja serwerowa) – od razu, w tym samym wątku."""
+    fn(*a)
+    return False
+
+
+def nmap_path():
+    p = shutil.which("nmap")
+    return os.path.realpath(p) if p else None
+
+
+def nmap_privileged():
+    """Czy nmap może używać surowych gniazd (root albo setcap)."""
+    if os.geteuid() == 0:
+        return True
+    nm = nmap_path()
+    gc = shutil.which("getcap") or "/usr/sbin/getcap"
+    if not nm or not os.path.exists(gc):
+        return False
+    try:
+        out = subprocess.run([gc, nm], capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        return False
+    return "cap_net_raw" in out
+
+
+def ipkey(ip):
+    parts = ip.split(".")
+    if len(parts) == 4 and all(p.isdigit() for p in parts):
+        return ".".join(f"{int(p):03d}" for p in parts)
+    return ip
+
+
+def fkey(f):
+    return f"{f['ip']}|{f['port']}|{f['title']}"
+
+
+def host_to_json(h):
+    d = {k: v for k, v in h.items() if k not in ("hostscripts", "ports")}
+    d["ports"] = [{k: v for k, v in p.items() if k != "scripts"} for p in h["ports"]]
+    return d
+
+
+def list_scans():
+    out = []
+    if not os.path.isdir(SCAN_DIR):
+        return out
+    for fn in os.listdir(SCAN_DIR):
+        if fn.endswith(".json"):
+            try:
+                with open(os.path.join(SCAN_DIR, fn), encoding="utf-8") as fh:
+                    out.append(json.load(fh))
+            except Exception:
+                pass
+    out.sort(key=lambda s: s.get("started", ""), reverse=True)
+    return out
+
+
+def save_scan(scan):
+    os.makedirs(SCAN_DIR, exist_ok=True)
+    with open(os.path.join(SCAN_DIR, scan["id"] + ".json"), "w", encoding="utf-8") as fh:
+        json.dump(scan, fh, ensure_ascii=False, indent=1)
+
+
+def delete_scan(sid):
+    p = os.path.join(SCAN_DIR, sid + ".json")
+    if os.path.exists(p):
+        os.remove(p)
+    shutil.rmtree(os.path.join(RAW_DIR, sid), ignore_errors=True)
+
+
+def compare_with_previous(scan):
+    prev = next((s for s in list_scans()
+                 if s.get("target_key") == scan["target_key"] and s["id"] != scan["id"]), None)
+    scan["compared_to"] = None
+    scan["resolved"] = []
+    if not prev:
+        for f in scan["findings"]:
+            f["new"] = False
+        return
+    old = {fkey(f) for f in prev["findings"]}
+    cur = {fkey(f) for f in scan["findings"]}
+    for f in scan["findings"]:
+        f["new"] = fkey(f) not in old
+    scan["resolved"] = [f for f in prev["findings"] if fkey(f) not in cur]
+    scan["compared_to"] = {"id": prev["id"], "date": prev["date"]}
+
+
+
+def load_settings():
+    try:
+        with open(SETTINGS, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def save_settings(d):
+    """Zapisuje ustawienia, zachowując klucze, których d nie zawiera (np. język)."""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    cur = load_settings()
+    cur.update(d)
+    with open(SETTINGS, "w", encoding="utf-8") as fh:
+        json.dump(cur, fh, ensure_ascii=False, indent=1)
+
+
+def hosts_pl(n):
+    if n == 1:
+        return "1 host"
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return f"{n} hosty"
+    return f"{n} hostów"
+
+
+def num(n):
+    return f"{n:,}".replace(",", " ")
+
+
+def fmt_duration(sec):
+    sec = int(sec)
+    return f"{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}" if sec >= 3600 else f"{sec // 60}:{sec % 60:02d}"
+
+
+
+PROFILES = os.path.join(DATA_DIR, "profiles.json")
+PROFILE_KEYS = ("exposure", "name", "targets", "exclude", "ports", "custom_ports", "extra_ports", "timing", "os", "udp",
+                "fingerprint", "cve_source", "cve", "vulners", "min_cvss", "dns", "dns_server", "discovery",
+                "public", "context", "ipv6", "shodan", "tls", "http", "wp", "nuclei", "nuclei_sev", "nuclei_login",
+                "script_timeout")
+
+
+def load_profiles():
+    try:
+        with open(PROFILES, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return []
+
+
+def save_profiles(profiles):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    with open(PROFILES, "w", encoding="utf-8") as fh:
+        json.dump(profiles, fh, ensure_ascii=False, indent=1)
+
+
+def profile_params(params):
+    return {k: v for k, v in params.items() if k in PROFILE_KEYS}
+
+
+def build_host_index(scans):
+    """Zbiera wiedzę o hostach ze wszystkich skanów (od najstarszego do najnowszego)."""
+    idx = {}
+    for sc in sorted(scans, key=lambda s: s.get("started", "")):
+        by_ip = {}
+        for f in sc.get("findings", []):
+            by_ip.setdefault(f["ip"], []).append(f)
+        for h in sc.get("hosts", []):
+            ip = h["ip"]
+            e = idx.setdefault(ip, {"ip": ip, "names": [], "vendor": "", "os": "", "mac": "", "visits": [],
+                                    "ports": {}})
+            if h.get("hostname") and h["hostname"] not in e["names"]:
+                e["names"].append(h["hostname"])
+            e["vendor"] = h.get("vendor") or e["vendor"]
+            e["mac"] = h.get("mac") or e["mac"]
+            if h.get("os"):
+                e["os"] = f"{h['os'][0][0]} ({h['os'][0][1]}%)"
+            fs = by_ip.get(ip, [])
+            ports = []
+            for p in h.get("ports", []):
+                key = f"{p['port']}/{p['proto']}"
+                svc = " ".join(x for x in (p.get("product"), p.get("version")) if x) or p.get("name", "")
+                ports.append(key)
+                pe = e["ports"].setdefault(key, {"port": key, "first": sc["date"], "last": sc["date"], "svc": svc,
+                                                 "times": 0})
+                pe["last"], pe["svc"], pe["times"] = sc["date"], svc or pe["svc"], pe["times"] + 1
+            e["visits"].append({"id": sc["id"], "date": sc["date"], "name": sc.get("name") or " ".join(sc["targets"]),
+                                "ports": ports, "findings": fs,
+                                "counts": {s_: sum(1 for f in fs if f["sev"] == s_) for s_ in na.SEV}})
+    for e in idx.values():
+        last = e["visits"][-1]
+        e["first"], e["last"] = e["visits"][0]["date"], last["date"]
+        e["current"] = last["findings"]
+        for pe in e["ports"].values():
+            pe["now"] = pe["port"] in last["ports"]
+        ranks = [na.SEV_RANK[f["sev"]] for f in last["findings"] if na.SEV_RANK[f["sev"]] <= 3]
+        e["worst"] = na.SEV[min(ranks)] if ranks else None
+    return idx
+
+
+def _make_ctty():
+    """W procesie potomnym: ustaw pseudoterminal jako terminal sterujący (jak robi to `script`)."""
+    try:
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    except OSError:
+        pass
+
+
+class JobCancelled(Exception):
+    pass
+
+
+def is_v6(t):
+    return ":" in t
+
+
+def is_name(t):
+    return not is_v6(t) and bool(re.search(r"[A-Za-z]", t))
+
+
+class ScanJob(threading.Thread):
+    def __init__(self, params, privileged, on_line, on_progress, on_done, dispatch=_direct):
+        super().__init__(daemon=True)
+        self._ui = dispatch
+        self.p, self.priv = params, privileged
+        self.on_line, self.on_progress, self.on_done = on_line, on_progress, on_done
+        self.proc = None
+        self.cancelled = False
+        self.id = dt.datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+        self.raw = os.path.join(RAW_DIR, self.id)
+        self.logbuf = [f"NetAudit {na.VERSION} – skan rozpoczęty {dt.datetime.now():%Y-%m-%d %H:%M:%S}\n"]
+        self.pn = self.no_ping()
+
+    def _fail(self, msg):
+        """Błąd lub brak wyników: log trafia na dysk, żeby dało się go później przejrzeć."""
+        self._log(msg)
+        path = self._save_log()
+        if path:
+            msg += f"\n\nLog zapisano w: {path}"
+        self._ui(self.on_done, None, msg)
+
+    def _save_log(self):
+        try:
+            os.makedirs(self.raw, exist_ok=True)
+            path = os.path.join(self.raw, "scan.log")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.writelines(self.logbuf)
+            return path
+        except OSError:
+            return None
+
+    def _log(self, line):
+        self.logbuf.append(line if line.endswith("\n") else line + "\n")
+        self._ui(self.on_line, self.logbuf[-1])
+
+    def no_ping(self):
+        """Czy pominąć wykrywanie hostów (-Pn). Automatycznie: gdy cele to pojedyncze adresy/nazwy albo
+        adresy publiczne – zapory w internecie zwykle blokują ping i nmap uznałby host za wyłączony."""
+        mode = self.p.get("discovery", "auto")
+        if mode in ("pn", "ping"):
+            return mode == "pn"
+        for t in self.p["targets"]:
+            single = "/" not in t and not re.search(r"\d-\d", t)
+            ip = t.split("/")[0]
+            if not single and not na.is_public(ip):
+                return False
+        return True
+
+    def _dns(self):
+        p = self.p
+        if p.get("dns") == "none":
+            return ["-n"]
+        if p.get("dns") == "server" and p.get("dns_server"):
+            return ["--dns-servers", p["dns_server"]]
+        return []
+
+    def _tcp_cmd(self, xml, v6=False):
+        p = self.p
+        scripts = list(na.NSE_TCP)
+        if p.get("cve_source") == "vulners":
+            scripts.append("vulners")
+        if p.get("tls") == "nmap":
+            scripts += na.NSE_TLS
+        if p.get("http"):
+            scripts += na.NSE_HTTP
+        if p.get("wp"):
+            scripts += na.NSE_WP
+        if p.get("fingerprint", True):
+            scripts.append("vmware-version")
+        cmd = ["nmap", "-sV", f"-T{p['timing']}", "--open", "--stats-every", "5s",
+               "--script", ",".join(scripts), "-oX", xml]
+        if v6:
+            cmd.append("-6")
+        if self.priv and os.geteuid() != 0:
+            cmd.append("--privileged")
+        cmd += self._dns()
+        if self.pn:
+            cmd.append("-Pn")
+        if p.get("cve_source") == "vulners":
+            cmd += ["--script-args", f"mincvss={p['min_cvss']}"]
+        if p["ports"] == "all":
+            cmd += ["-p-"]
+        elif p["ports"] == "custom":
+            cmd += ["-p", p["custom_ports"]]
+        else:
+            extra = p.get("extra_ports", "")
+            top = na.top_ports(int(p["ports"])) if extra else None
+            if extra and top:
+                cmd += ["-p", ",".join(map(str, top)) + "," + extra]
+            else:
+                cmd += ["--top-ports", p["ports"]]
+        if self.priv and p["os"]:
+            cmd += ["-O", "--osscan-limit"]
+        if p.get("script_timeout"):
+            cmd += ["--script-timeout", p["script_timeout"]]
+        excl = [e for e in p["exclude"] if is_v6(e) == v6]
+        if excl:
+            cmd += ["--exclude", ",".join(excl)]
+        return cmd
+
+    def build_phases(self):
+        p = self.p
+        os.makedirs(self.raw, exist_ok=True)
+        t4 = [t for t in p["targets"] if not is_v6(t)]
+        t6 = [t for t in p["targets"] if is_v6(t)]
+        if p.get("ipv6"):
+            t6 += [t for t in p["targets"] if is_name(t)]
+        phases = []
+        if t4:
+            xml = os.path.join(self.raw, "tcp.xml")
+            phases.append(("porty TCP i usługi", self._tcp_cmd(xml) + t4, xml))
+        if t6:
+            xml = os.path.join(self.raw, "tcp6.xml")
+            phases.append(("porty TCP i usługi (IPv6)", self._tcp_cmd(xml, v6=True) + t6, xml))
+        if self.priv and p["udp"] and t4:
+            xml = os.path.join(self.raw, "udp.xml")
+            ucmd = ["nmap", "-sU", "-sV", "-p", "161,623", f"-T{p['timing']}", "--open",
+                    "--stats-every", "5s", "--script", ",".join(na.NSE_UDP), "-oX", xml]
+            if os.geteuid() != 0:
+                ucmd.append("--privileged")
+            ucmd += self._dns()
+            if self.pn:
+                ucmd.append("-Pn")
+            excl = [e for e in p["exclude"] if not is_v6(e)]
+            if excl:
+                ucmd += ["--exclude", ",".join(excl)]
+            phases.append(("SNMP i IPMI (UDP)", ucmd + t4, xml))
+        return phases
+
+    def _exec(self, stage, cmd):
+        """Uruchamia polecenie w pseudoterminalu – nmap wypisuje postęp (procent, czas do końca)
+        tylko wtedy, gdy pisze do terminala; przez zwykły potok milczy do końca skanu."""
+        self._ui(self.on_progress, stage, None)
+        self._log("$ " + " ".join(cmd))
+        t0 = time.time()
+        master, slave = pty.openpty()
+        try:
+            self.proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave,
+                                         start_new_session=True, close_fds=True, preexec_fn=_make_ctty)
+        finally:
+            os.close(slave)
+        buf = b""
+        try:
+            while True:
+                try:
+                    data = os.read(master, 4096)
+                except OSError:          # EIO: proces zakończył się i zamknął terminal
+                    break
+                if not data:
+                    break
+                buf += data
+                while b"\n" in buf:
+                    raw, buf = buf.split(b"\n", 1)
+                    line = raw.decode("utf-8", errors="replace").replace("\r", "") + "\n"
+                    self._log(line)
+                    m = PROG_RX.search(line)
+                    if m:
+                        eta = ETA_RX.search(line)
+                        pct = float(m.group(2))
+                        hint = ""
+                        if m.group(1).strip().startswith("NSE") and pct >= 99:
+                            self._nse_since = getattr(self, "_nse_since", None) or time.time()
+                            if time.time() - self._nse_since > 20:
+                                hint = (" – kończą się ostatnie skrypty NSE; procent liczony jest według liczby "
+                                        "skryptów, a nie czasu, więc jeden wolny skrypt (np. testy HTTP) potrafi "
+                                        "trwać kilka minut")
+                        else:
+                            self._nse_since = None
+                        self._ui(self.on_progress,
+                                      f"{stage} — {m.group(1).strip()}"
+                                      + (f" (zostało ok. {eta.group(1)})" if eta and not hint else "") + hint,
+                                      pct / 100)
+            if buf.strip():
+                self._log(buf.decode("utf-8", errors="replace"))
+        finally:
+            os.close(master)
+        rc = self.proc.wait()
+        self._log(f"Czas etapu: {fmt_duration(time.time() - t0)}")
+        if self.cancelled:
+            raise JobCancelled()
+        return rc
+
+    def run(self):
+        started = dt.datetime.now()
+        p = self.p
+        try:
+            phases = self.build_phases()
+            for i, (label, cmd, _) in enumerate(phases, 1):
+                rc = self._exec(f"Etap {i} z {len(phases)}: {label}", cmd)
+                if rc != 0:
+                    self._fail(f"nmap zakończył się błędem (kod {rc}). Szczegóły w logu.")
+                    return
+
+            hosts = {}
+            for _, _, xml in phases:
+                if os.path.exists(xml):
+                    na.parse_nmap_xml(xml, hosts)
+            if not hosts:
+                hint = ("Żaden host nie odpowiedział na wykrywanie (ping, porty 80/443). Jeśli wiesz, że host działa – "
+                        "zwłaszcza przy skanie z internetu – ustaw w polu „Hosty” opcję „Zawsze skanuj (pomiń ping, -Pn)”.") \
+                    if not self.pn else \
+                    ("Na żadnym celu nie znaleziono otwartych portów w sprawdzanym zakresie (ping był pominięty). "
+                     "Możliwe przyczyny: usługi działają na portach spoza zakresu (np. panel na własnym porcie) – wybierz "
+                     "„Wszystkie porty” albo wpisz je w polu dodatkowych portów; zapora blokuje Twój adres (np. po wcześniejszym skanie); ruch nie idzie przez tunel "
+                     "albo nazwa domeny wskazuje inny adres. Szczegóły w logu.")
+                self._fail(hint)
+                return
+            if self.pn:
+                empty = [ip for ip, h in hosts.items() if not h["ports"]]
+                if empty:
+                    self._log("Bez otwartych portów (wszystkie filtrowane lub zamknięte): " + ", ".join(empty))
+                    for ip in empty:
+                        del hosts[ip]
+                if not hosts:
+                    hint = ("Na żadnym z celów nie znaleziono otwartych portów w sprawdzanym zakresie. Jeśli host ma "
+                            "otwarte porty spoza listy, wybierz „Wszystkie porty” albo wpisz je ręcznie.")
+                    self._fail(hint)
+                    return
+
+            # --- rozpoznawanie produktów (jak atakujący) i widok Shodana
+            detections, shodan = {}, {}
+            if p.get("fingerprint", True):
+                self._ui(self.on_progress, "Rozpoznawanie produktów na stronach WWW…", None)
+                self._log("Rozpoznawanie produktów (strony WWW i nierozpoznane porty):")
+                t0 = time.time()
+                detections = fp.fingerprint_hosts(hosts, None, lambda: self.cancelled, log=self._log)
+                if self.cancelled:
+                    raise JobCancelled()
+                n = sum(1 for v in detections.values() for d in v)
+                self._log(f"Rozpoznane produkty: {n}")
+                self._log(f"Czas etapu: {fmt_duration(time.time() - t0)}")
+            exposure = []
+            if p.get("exposure", True):
+                self._ui(self.on_progress, "Sprawdzanie listowania katalogów i wystawionych plików…", None)
+                self._log("Listowanie katalogów i wystawione pliki:")
+                t0 = time.time()
+                exposure = exq.check_hosts(hosts, detections, fp.endpoints,
+                                           lambda ip: p.get("public", True) and na.is_public(ip),
+                                           lambda: self.cancelled, log=self._log)
+                self._log(f"Czas etapu: {fmt_duration(time.time() - t0)}")
+                if self.cancelled:
+                    raise JobCancelled()
+            if p.get("shodan"):
+                for ip in hosts:
+                    if na.is_public(ip):
+                        self._ui(self.on_progress, f"Shodan InternetDB: {ip}", None)
+                        shodan[ip] = fp.shodan_lookup(ip)
+
+            # --- dodatkowe narzędzia (po nmapie, bo potrzebują listy portów)
+            extra_jobs = []
+            if p.get("tls") == "testssl" and ext.testssl_path():
+                extra_jobs += ext.plan_testssl(hosts, self.raw, ext.testssl_path())
+            if p.get("nuclei", "off") != "off" and ext.nuclei_path():
+                extra_jobs += ext.plan_nuclei(hosts, self.raw, ext.nuclei_path(), p["nuclei"],
+                                              p.get("nuclei_sev", "low"), p.get("nuclei_login", False))
+            extra = []
+            for i, (label, cmd, parse) in enumerate(extra_jobs, 1):
+                self._exec(f"Testy dodatkowe {i} z {len(extra_jobs)}: {label}", cmd)
+                extra += parse()
+
+            self._ui(self.on_progress, "Analiza wyników…", None)
+            db, db_date = None, None
+            use_local = p.get("cve_source", "local" if p.get("cve") else "none") == "local"
+            info = cdb.info()
+            if not info:
+                self._log("Uwaga: brak lokalnej bazy CVE – bez sygnałów KEV, CVE i końca wsparcia z bazy.")
+            elif not info.get("schema_ok", True):
+                self._log("Uwaga: lokalna baza CVE jest w starym formacie – brak danych o firmware urządzeń "
+                          "(np. Synology DSM). Kliknij „Aktualizuj” przy bazie.")
+            if info and (use_local or p.get("fingerprint", True) or p.get("shodan")):
+                self._ui(self.on_progress, "Dopasowywanie podatności z lokalnej bazy…", None)
+                db = cdb.CveDB()
+                db_date = info["synced"][:10] if use_local else None
+            findings = []
+            # biblioteki JS wykryte przy skanie kodu strony → dopasuj CVE z lokalnej bazy (markery __jslib__)
+            libmarks = [f for f in exposure if f.get("title") == "__jslib__"]
+            exposure = [f for f in exposure if f.get("title") != "__jslib__"]
+            try:
+                ctx = p.get("context", "auto")
+                for ip, h in hosts.items():
+                    findings += na.analyze(h, p["min_cvss"], db if use_local else None,
+                                           context=ctx, public=p.get("public", True))
+                    pub = na.host_exposed(ip, ctx, p.get("public", True))
+                    findings += fp.findings_for(h, detections.get(ip, []), db, p["min_cvss"], pub,
+                                                na.add_local_cve_findings)
+                    if ip in shodan:
+                        findings += fp.shodan_findings(h, shodan[ip], db)
+                for f in libmarks:                       # przestarzałe biblioteki JS → CVE
+                    lib = f["lib"]
+                    hits = []
+                    if use_local and db is not None:
+                        for prod in lib["products"]:
+                            hits += db.lookup_product(prod, lib["version"])
+                    if hits:
+                        acc = []
+                        na.jslib_findings(lambda s, pid, t, d: acc.append(
+                            {"ip": f["ip"], "hostname": f.get("hostname", ""), "port": f["port"],
+                             "sev": s, "title": t, "detail": d + f" [{lib['loc']}]"}),
+                            f["port"], f"{lib['name']} {lib['version']}", hits, p["min_cvss"])
+                        findings += acc
+            finally:
+                if db:
+                    db.close()
+            findings += extra + exposure
+            if ctx == "lan":
+                na.soften_lan(findings)
+            findings.sort(key=lambda f: (na.SEV_RANK[f["sev"]], ipkey(f["ip"]), str(f["port"])))
+            finished = dt.datetime.now()
+            scan = {
+                "id": self.id, "name": p["name"],
+                "date": started.strftime("%Y-%m-%d %H:%M"),
+                "started": started.isoformat(timespec="seconds"),
+                "duration": (finished - started).total_seconds(),
+                "targets": p["targets"], "target_key": " ".join(sorted(p["targets"])),
+                "params": p, "privileged": self.priv, "cve_db_date": db_date, "app_version": na.VERSION,
+                "profile_id": p.get("profile_id"), "category": p.get("category", ""),
+                "hosts": sorted((host_to_json(h) for h in hosts.values()), key=lambda h: ipkey(h["ip"])),
+                "findings": findings,
+            }
+            compare_with_previous(scan)
+            self._save_log()
+            save_scan(scan)
+            self._ui(self.on_done, scan, None)
+        except JobCancelled:
+            self._fail("Skan został zatrzymany.")
+        except FileNotFoundError as e:
+            self._fail(f"Nie znaleziono programu: {e.filename}")
+        except Exception as e:  # noqa: BLE001
+            self._fail(f"Nieoczekiwany błąd: {e}")
+
+    def cancel(self):
+        self.cancelled = True
+        if self.proc and self.proc.poll() is None:
+            try:
+                os.killpg(self.proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+
+class CveUpdateJob(threading.Thread):
+    def __init__(self, on_line, on_progress, on_done, dispatch=_direct):
+        super().__init__(daemon=True)
+        self._ui = dispatch
+        self.on_line, self.on_progress, self.on_done = on_line, on_progress, on_done
+        self.cancelled = False
+        self._last = 0.0
+
+    def _prog(self, text, frac):
+        now = time.monotonic()
+        if now - self._last >= 0.2:
+            self._last = now
+            self._ui(self.on_progress, text, frac)
+
+    def run(self):
+        try:
+            info = cdb.update(progress=self._prog, log=lambda m: self._ui(self.on_line, m + "\n"),
+                              cancelled=lambda: self.cancelled)
+            self._ui(self.on_done, info, None)
+        except cdb.Cancelled:
+            self._ui(self.on_done, None, "Przerwano – poprzednia baza została bez zmian.")
+        except Exception as e:  # noqa: BLE001
+            self._ui(self.on_done, None, f"Nie udało się zaktualizować bazy CVE: {e}")
+
+    def cancel(self):
+        self.cancelled = True
+
+
+
+def safe_name(s, maxlen=60):
+    """Fragment nazwy pliku: litery, cyfry, kropki, myślniki; reszta → „_”."""
+    s = re.sub(r"[^\w.-]+", "_", (s or "").strip(), flags=re.UNICODE).strip("._")
+    return s[:maxlen].rstrip("._") or "netaudit"
+
+
+def report_basename(scan):
+    """Nazwa pliku raportu: nazwa skanu (albo cele)_RRRR-MM-DD_GGMM, np. Serwery_publiczne_2026-12-15_0300."""
+    who = scan.get("name") or "_".join(scan.get("targets", []))
+    when = (scan.get("started") or "")[:16].replace("T", "_").replace(":", "") or \
+        (scan.get("date") or "").replace(" ", "_").replace(":", "")
+    return f"{safe_name(who)}_{when}"
+
+
+def host_report_basename(e):
+    """Nazwa pliku raportu hosta: nazwa hosta (albo adres)_data_godzina ostatniego skanu."""
+    who = (e.get("names") or [None])[0] or e["ip"].replace(":", "_")
+    return f"{safe_name(who)}_{(e.get('last') or '').replace(' ', '_').replace(':', '')}".rstrip("_")
+
+
+def trend_rows(scan, scans=None):
+    """Wiersze trendu: wszystkie skany tych samych celów (od najnowszego)."""
+    rows = []
+    for s_ in (scans if scans is not None else list_scans()):
+        if s_.get("target_key") != scan.get("target_key"):
+            continue
+        rows.append({"date": s_["date"], "name": s_.get("name") or " ".join(s_["targets"]),
+                     "hosts": len(s_["hosts"]),
+                     "counts": {k: sum(1 for f in s_["findings"] if f["sev"] == k) for k in na.SEV},
+                     "new": sum(1 for f in s_["findings"] if f.get("new")) if s_.get("compared_to") else "",
+                     "resolved": len(s_.get("resolved", [])) if s_.get("compared_to") else ""})
+    return rows
+
+
+def report_meta(scan, scans=None):
+    """Metadane raportu HTML skanu (to samo w aplikacji i w wersji serwerowej)."""
+    return {"date": scan["date"], "targets": scan["targets"], "name": scan.get("name"),
+            "app_version": scan.get("app_version") or "przed 0.9.0",
+            "trend": trend_rows(scan, scans),
+            "duration": scan.get("duration"), "compared_to": scan.get("compared_to"),
+            "context": scan.get("params", {}).get("context", "auto"),
+            "resolved": scan.get("resolved", [])}
