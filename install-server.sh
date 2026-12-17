@@ -68,8 +68,15 @@ mkdir -p "$DEST"
 rm -f "$DEST"/netaudit*.py
 for f in netaudit.py netaudit_core.py netaudit_server.py netaudit_cvedb.py netaudit_external.py \
          netaudit_fingerprint.py netaudit_exposure.py netaudit_i18n.py netaudit_report.py \
-         lang_en.json VERSION CHANGELOG.md CHANGELOG.en.md README_SERVER.md README_SERVER.en.md; do
+         lang_en.json VERSION CHANGELOG.md CHANGELOG.en.md; do
   [[ -e "$SRC/$f" ]] && install -m 644 "$SRC/$f" "$DEST/$f"
+done
+# opis wersji serwerowej leży w docs/ (w starszych paczkach obok skryptów)
+# server docs live in docs/ (next to the scripts in older packages)
+for f in README_SERVER.md README_SERVER.en.md; do
+  for src in "$SRC/docs/$f" "$SRC/$f"; do
+    if [[ -e "$src" ]]; then install -m 644 "$src" "$DEST/$f"; break; fi
+  done
 done
 chmod 755 "$DEST/netaudit_server.py"
 ln -sf "$DEST/netaudit_server.py" "$BIN"

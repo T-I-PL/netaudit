@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Release archives
+*.zip
+*.tar.gz
+
+# Scan data – never commit real scans, reports, logs or local settings
+scans/
+raw/
+reports/
+*.nmap.xml
+profiles.json
+settings.json
+server.json
+cve.sqlite*
+*.sqlite
+*.sqlite3
+*.db
+*.log
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

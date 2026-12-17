@@ -1,0 +1,78 @@
+# NetAudit
+
+Lokalny skaner bezpieczeństwa sieci i serwerów oparty na [nmapie](https://nmap.org/).
+Szuka podatnych i przestarzałych urządzeń w sieci LAN oraz błędów konfiguracji na serwerach wystawionych
+do internetu (aplikacje WWW za reverse proxy, panele NAS na niestandardowych portach, serwery pocztowe…).
+
+NetAudit **nie loguje się do skanowanych hostów** – pokazuje to, co widać z sieci.
+
+*English version: [README.md](README.md).*
+
+## Edycje
+
+Obie edycje używają tego samego silnika, reguł i formatu historii, więc ich wyniki da się porównywać.
+
+| Edycja | Co to jest | Instalacja |
+|---|---|---|
+| **Desktop** (Linux, GTK) | Aplikacja okienkowa: zakładki Skanowanie / Wyniki / Hosty, profile, historia, trend, raporty HTML | `bash install.sh` |
+| **Serwer** (CLI + systemd) | Skany z terminala i z harmonogramu, raporty do katalogu, podsumowanie zmian, hook powiadomień | `sudo bash install-server.sh` – patrz [docs/README_SERVER.md](docs/README_SERVER.md) |
+
+Interfejs, raporty i wszystkie teksty są dostępne **po polsku i po angielsku**.
+
+## Co sprawdza
+
+- Otwarte porty i wersje usług (nmap), ryzykowne usługi (Telnet, SMBv1, bazy dostępne z sieci, Docker API bez TLS, Redis/MongoDB/Elasticsearch bez uwierzytelniania…).
+- Przestarzałe oprogramowanie i systemy bez wsparcia (EOL), rozpoznawanie produktów (~40 reguł), CISA KEV.
+- Dopasowanie CVE z **lokalnej** bazy (NVD JSON 2.0 + CISA KEV + EPSS + endoflife.date) – skanowana sieć nie jest wysyłana do usług zewnętrznych.
+- Ekspozycja WWW: listowanie katalogów, wystawione pliki konfiguracyjne, kopie, zrzuty, `.git`, sekrety w kodzie JS/HTML strony, przestarzałe biblioteki JS.
+- TLS przez nmap albo [testssl.sh](https://testssl.sh/), opcjonalnie [nuclei](https://github.com/projectdiscovery/nuclei).
+- Wagi zależne od kontekstu skanu (`auto`, `internet`, `lan`).
+
+Każde znalezisko pokazuje **dokładnie, co wykryto** (adres, kod HTTP, typ, rozmiar, zamaskowany fragment odpowiedzi),
+konkretną instrukcję naprawy i polecenie „sprawdź sam” (curl / openssl / testssl / nmap).
+
+## Wymagania
+
+- Linux (Linux Mint / Ubuntu / Debian), Python 3.9+, nmap 7.80+
+- Edycja desktop: GTK 3 dla Pythona (`python3-gi`, `gir1.2-gtk-3.0`) – instalator doinstaluje brakujące pakiety
+- Opcjonalnie: testssl.sh, nuclei
+- Root (albo uprawnienia nmapa) do wykrywania systemu i skanu UDP
+
+Skanuj wyłącznie sieci i systemy, do których masz uprawnienia.
+
+## Gdzie są dane
+
+`$XDG_DATA_HOME/netaudit` – desktop: `~/.local/share/netaudit`, serwer: `/var/lib/netaudit`.
+Podkatalogi: `scans/` (historia, JSON), `raw/` (surowe logi nmapa), `reports/` (serwer) oraz `profiles.json` i `settings.json`.
+
+## Rozwój
+
+Kod to na razie płaski zestaw modułów (refaktor na pakiet jest zaplanowany).
+
+| Plik | Odpowiedzialność |
+|---|---|
+| `netaudit.py` | Silnik / CLI: parsowanie XML nmapa, reguły i wagi, kontekst skanu |
+| `netaudit_core.py` | Wspólny silnik skanu bez GUI: zadania, historia, profile, porównania |
+| `netaudit_gui.py` | Aplikacja GTK |
+| `netaudit_server.py` | Edycja serwerowa (scan, profile, historia, raport, harmonogram…) |
+| `netaudit_cvedb.py` | Lokalna baza CVE (SQLite) |
+| `netaudit_exposure.py` | Testy ekspozycji WWW, maskowanie sekretów, skan kodu strony, biblioteki JS |
+| `netaudit_fingerprint.py` | Rozpoznawanie produktów, Shodan InternetDB |
+| `netaudit_external.py` | Integracja testssl.sh i nuclei |
+| `netaudit_report.py` | Raport HTML, instrukcje naprawy i weryfikacji |
+| `netaudit_i18n.py`, `lang_en.json` | Tłumaczenia (polskie napisy są kluczami) |
+
+Sprawdzenie lokalne:
+
+```
+python3 -m pip install pytest ruff
+ruff check .
+python3 -m pytest
+```
+
+CI (GitHub Actions) uruchamia to samo przy każdym pushu i pull requeście. Zmiany opisuje
+[CHANGELOG.md](CHANGELOG.md) / [CHANGELOG.en.md](CHANGELOG.en.md) (Keep a Changelog).
+
+## Licencja
+
+[MIT](LICENSE)

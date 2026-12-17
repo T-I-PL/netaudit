@@ -3,9 +3,27 @@
 The installed version is shown in the application title bar, in the “About” window, in the log and report footer,
 and with: `python3 ~/.local/share/netaudit/app/netaudit.py --version`.
 
-## 0.19.0
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
+[Semantic Versioning](https://semver.org/). Polish version: [CHANGELOG.md](CHANGELOG.md).
+
+## [Unreleased]
+
+### Added
+
+- Git repository: README (EN and PL), MIT licence, `.gitignore` (scan data, reports, zips, venv), this file in Keep a Changelog format.
+- First automated tests (`tests/`, pytest): secret masking in evidence, secret detection in page code, JS library detection, severities depending on the scan context (internet / auto / internal network).
+- CI on GitHub Actions: ruff + pytest on every push and pull request.
+
+### Changed
+
+- Server edition docs moved to `docs/` (`docs/README_SERVER.md`, `docs/README_SERVER.en.md`); `install-server.sh` copies them from there.
+- Removed unused imports and variables (no behaviour change).
+
+## [0.19.0] - 2026-12-17
 
 **Outdated JavaScript libraries with vulnerabilities.**
+
+### Added
 
 - During the page-code scan (part of the "directory listing and exposed files" test) NetAudit now recognises JS library versions – from the file name and typical banners: jQuery, jQuery UI, Bootstrap, AngularJS, Vue.js, Lodash, Moment.js, Handlebars, DOMPurify, Axios, Underscore.
 - The detected version is matched against the local CVE database (like service and plugin versions). The finding "Outdated JS library with vulnerabilities" lists the CVEs, the maximum CVSS, EPSS and the CISA KEV marker; severity is computed as for services (KEV → critical).
@@ -13,9 +31,11 @@ and with: `python3 ~/.local/share/netaudit/app/netaudit.py --version`.
 - Only libraries with real CVEs matching the version are reported – without a CVE database nothing is added.
 - Fix instructions: update the branch, bump the dependency/replace the file, for WordPress themes update the theme.
 
-## 0.18.0
+## [0.18.0]
 
 **Severity context: internet vs internal network.**
+
+### Added
 
 - New profile field **Context** (and a `--context` command-line option):
   - **Automatic** (default, as before): public addresses judged as on the internet, private ones more leniently;
@@ -23,28 +43,42 @@ and with: `python3 ~/.local/share/netaudit/app/netaudit.py --version`.
   - **Internal network**: weights of findings that depend on mere reachability (databases "reachable from the network", RDP, FTP/Telnet, VNC, memcached, IPMI, SNMP with the default community, admin panels and status pages) lowered by one step, with a note "internal network – depends on your threat model".
 - Unchanged in every context are things dangerous regardless of location: services without authentication (Redis, MongoDB, Elasticsearch), Docker API without TLS, SMBv1, known CVEs, exposed files, copies, dumps and secrets in the page's code.
 - The context is shown in the results view and in the HTML report header.
+
+### Changed
+
 - The raised-severity note changed from "public address" to "exposed to the internet – severity raised".
 
-## 0.17.1
+## [0.17.1]
+
+### Fixed
 
 - Fix: after a scan finished, the results view and the report export stayed on the **previously opened (old) scan**. As a result the report was saved with the old date and time in its name, showed the old app version in the footer and did not contain the new findings, even though the new scan was saved correctly in history. Now the finished scan's result is shown right away.
 
-## 0.17.0
+## [0.17.0]
 
 **Detecting secrets in the page's code (lessons from the Contract Hub pentest).**
 
+### Added
+
 - New finding: **an API key / access token hardcoded in the code sent to the browser** (the page's HTML and JS files). The scanner fetches the JS files the page uses and looks for API keys, tokens and passwords – including a key passed in the request URL (e.g. `?action=load&key=…`, as in the pentest). It recognises AWS/Google/Stripe keys, Slack/GitHub/JWT tokens and private keys (the latter as critical). The evidence shows a masked fragment without revealing the secret. A filter drops placeholders (`your_api_key` etc.).
 - New INFO finding: **backend endpoints visible in the page's code** (e.g. with an `action=` parameter) – only listed for manual checking. The scanner does **not** query them, so nothing is changed.
-- Databases exposed to the internet (MySQL, PostgreSQL, MS SQL, Oracle, Mongo, Redis, memcached) on a public address are raised to critical severity (already so for most – now consistent, including the command-line mode).
 - Fix instructions for the new findings: move the secret to the server, replace and revoke the exposed key, check endpoint authorization by hand.
 
-## 0.16.1
+### Changed
+
+- Databases exposed to the internet (MySQL, PostgreSQL, MS SQL, Oracle, Mongo, Redis, memcached) on a public address are raised to critical severity (already so for most – now consistent, including the command-line mode).
+
+## [0.16.1]
+
+### Changed
 
 - Reports are saved as `scan-name_YYYY-MM-DD_HHMM` (targets when the scan has no name), e.g. `Public_servers_2026-12-15_0300.html`, instead of `netaudit_…`. Applies to the app (scan report, JSON export, host report: `host-name_date_time`) and the server edition.
 
-## 0.16.0
+## [0.16.0]
 
 **Server edition – scans from the terminal and on a schedule.**
+
+### Added
 
 - New `netaudit-server` command (installer `install-server.sh` for Debian/Ubuntu, no graphical interface):
   - scan by profile or by given targets;
@@ -59,63 +93,97 @@ and with: `python3 ~/.local/share/netaudit/app/netaudit.py --version`.
 - Notifications: a `hook` command run after a scan when something changed (e.g. mail, ntfy), with `NETAUDIT_*` variables.
 - One scan at a time (lock). Options: `--fail-on SEVERITY` (exit code 2 on new important findings), `--keep N` (how many scans to keep).
 - Profiles and scan files use the same format as the app: `profile-import` reads the app's `profiles.json`, and scans from the server can be copied into the app's history.
-- The scan engine was moved out of the desktop app into `netaudit_core.py` – both editions scan identically.
 - The scan log shows the duration of each stage (nmap, product recognition, files, extra tests).
 - Docs: `README_SERVER.en.md`.
 
-## 0.15.0
+### Changed
+
+- The scan engine was moved out of the desktop app into `netaudit_core.py` – both editions scan identically.
+
+## [0.15.0]
 
 **Severities matched to real risk** (feedback from a real scan of osTicket behind HAProxy).
+
+### Added
+
+- Instructions for the “root sent in the chain” case: how to spot a root in `openssl -showcerts`, how many certificates the file should hold (2), the PEM order for HAProxy.
+
+### Changed
 
 - TLS – certificate chain: three situations are now told apart instead of one “critical”:
   - chain rejected only by some trust stores while browsers (Mozilla/Microsoft) accept it – e.g. the server also sends root certificates → **Low/Medium**, with a list of who rejects, who accepts and why;
   - missing intermediate certificate → **High**;
   - certificate untrusted everywhere (self-signed, expired) → **High/Critical**.
-- Instructions for the “root sent in the chain” case: how to spot a root in `openssl -showcerts`, how many certificates the file should hold (2), the PEM order for HAProxy.
 - TLS – overall grade: shows the reason from testssl (e.g. “capped to T: Issues with chain of trust…”) and is never rated higher than the most serious TLS finding on that port (it is derived, not a separate problem).
 - TLS – BREACH: severity Low (requires sniffing the victim's traffic and thousands of requests).
 - web.config: severity depends on content. IIS rules only (e.g. the file shipped with osTicket) → **Low** “no passwords”, with the list of sections; connection string with a password / keys in appSettings → **High**; machineKey → **Critical**. Fix: a `FilesMatch` block instead of deleting (the file returns on updates).
 - Login pages: `/login.php`, `/account.php` etc. (client portal) are now **Info** “user login page”, not an “administration panel”. Real panels (/scp, phpMyAdmin, /admin…) are unchanged.
-- testssl with several certificates on one port (`<hostCert#N>`) is parsed correctly.
 - Evidence masking now also covers `validationKey`/`decryptionKey`.
 
-## 0.14.0
+### Fixed
+
+- testssl with several certificates on one port (`<hostCert#N>`) is parsed correctly.
+
+## [0.14.0]
 
 **Specific findings and specific fix instructions.**
 
-- The report always shows the “What exactly was found” column – also when an issue affects a single host (previously details were hidden then and only the title remained).
+### Added
+
 - Evidence for every web finding: URL, HTTP status, response type and size, and a content snippet – with passwords, keys and hashes masked (also in XML and JSON).
 - “Verify yourself”: ready-made commands (curl, openssl, testssl, nmap) to confirm each finding on your own.
 - Results window: a details pane under the findings list (Findings, Resolved, host page) – what exactly was detected, evidence, why it matters, how to fix, commands to verify.
 - Specific TLS instructions: untrusted chain (missing intermediate – Apache fullchain, PEM order in HAProxy), overall grade (what T and M mean), BREACH, name mismatch, expiring certificate; and for ports seen by Shodan.
 - File findings state the address they were checked at (`[checked at: …]`).
 
-## 0.13.1 – 2026-12-02
-- Fewer false alarms behind a reverse proxy (HAProxy) and with applications answering any path: file tests no
-  longer follow redirects (a redirect to a login page is not a file), reject HTML/CSS/JS pages, and every candidate
-  is compared with the response to a non-existent file with the same extension. Stricter patterns for .htaccess,
-  .htpasswd, web.config and files with credentials.
+### Changed
+
+- The report always shows the “What exactly was found” column – also when an issue affects a single host (previously details were hidden then and only the title remained).
+
+## [0.13.1] - 2026-12-02
+
+### Added
+
 - Every web finding states the address it was checked at.
 - New notice when a scan by IP address hits a certificate issued for domain names (reverse proxy / vhosts) – web
   results then cover only the default site. For scans by name, the results header notes that ports belong to the
   whole IP address.
 
-## 0.13.0 – 2026-12-02
+### Fixed
+
+- Fewer false alarms behind a reverse proxy (HAProxy) and with applications answering any path: file tests no
+  longer follow redirects (a redirect to a login page is not a file), reject HTML/CSS/JS pages, and every candidate
+  is compared with the response to a non-existent file with the same extension. Stricter patterns for .htaccess,
+  .htpasswd, web.config and files with credentials.
+
+## [0.13.0] - 2026-12-02
+
+### Added
+
 - Full file inventory when listing is enabled: if a directory (including the root) shows a file list, the scanner
   walks it recursively (up to 150 directories, 6 levels), collects every visible file and groups them: keys and
   certificates, database dumps, configuration files, archives and backups, documents and spreadsheets, logs, code.
   For each group it verifies that the files can actually be downloaded. The full file list is in the scan log.
 - PHP code served as text found this way is reported under “Server does not execute PHP”.
 
-## 0.12.1 – 2026-12-02
+## [0.12.1] - 2026-12-02
+
+### Added
+
 - Generic detection of files exposed by server misconfiguration, regardless of the recognised application:
   configuration file copies (.bak, ~, .old, .save – served as text with passwords), hidden files (.htaccess,
   .htpasswd, .git, .svn/.hg), files with credentials (config.json/yml, appsettings.json, web.config, editor
   sftp.json, docker-compose.yml), database dumps (.sql), site backup archives (.zip/.tar.gz), logs.
 - Check whether the server executes PHP at all (scripts linked from the page) and whether copies sit next to them.
+
+### Changed
+
 - The test now sends about 100–130 requests per page; every finding is confirmed by file content.
 
-## 0.12.0 – 2026-12-02
+## [0.12.0] - 2026-12-02
+
+### Added
+
 - New test “Check directory listing and exposed files” (on by default, about 25–35 requests per page, safe on a
   LAN too): detects directory listing (“Index of /”) – static directories, application directories and data
   directories (include, uploads, backup…) rated separately – and reachable .env, .git, phpinfo, server-status files.
@@ -124,12 +192,18 @@ and with: `python3 ~/.local/share/netaudit/app/netaudit.py --version`.
   WordPress, Nextcloud/ownCloud, phpMyAdmin. New osTicket recognition rule.
 - Findings are confirmed by response content; servers returning 200 for everything cause no false alarms.
 
-## 0.11.1 – 2026-11-03
+## [0.11.1] - 2026-11-03
+
+### Added
+
 - Warning before starting when web tests (HTTP, WordPress, testssl.sh, nuclei) are enabled for a subnet or
   address range – on a LAN they hit printers, cameras and device panels and can take hours.
   Options: “Scan without web tests”, “Continue with web tests” or “Cancel”.
 
-## 0.11.0 – 2026-11-03
+## [0.11.0] - 2026-11-03
+
+### Added
+
 - Three tabs: “Scanning”, “Results”, “Hosts”. Scans run in the background – meanwhile you can browse history
   and hosts; progress is shown in the title bar, and a “Show results” button appears when the scan finishes.
 - Scan profiles: saved parameters with a name and category, favourites at the top, date of the last run.
@@ -139,64 +213,127 @@ and with: `python3 ~/.local/share/netaudit/app/netaudit.py --version`.
 - “Hosts” tab: every host from all scans – current issues, port history (first / last seen), scan history
   and a separate host HTML report.
 - Time limit for a single nmap script (default 10 min) and a hint when a scan “sits” at 99% in the NSE phase.
+
+### Changed
+
 - Names entered by the user (scans, profiles, categories, hosts) are not translated in the English version.
 
-## 0.10.0 – 2026-11-03
+## [0.10.0] - 2026-11-03
+
+### Added
+
 - English language version: user interface, HTML reports, finding descriptions and fix instructions, messages,
   command-line version (`--lang en`) and installer. PL/EN switch in the title bar (default: system language).
+
+### Changed
+
 - Findings are stored internally in Polish as stable keys – after switching language, older scans from the
   history are also shown in the new language and scan-to-scan comparisons keep working.
 
-## 0.9.4 – 2026-11-03
+## [0.9.4] - 2026-11-03
+
+### Added
+
 - “Extra” field: ports checked in addition to the top 100/1000 set (e.g. a DSM panel on a custom port).
   The port set is computed exactly as nmap does.
+
+### Fixed
+
 - Ports in the “open|filtered” state (typical for UDP behind a firewall – no response) are no longer shown as open.
 - Fixed form layout (no empty gaps).
 
-## 0.9.3 – 2026-11-03
-- Fixed saving the HTML report when a scan contains only informational (INFO) findings.
+## [0.9.3] - 2026-11-03
+
+### Changed
+
 - Clearer summary for reports without issues; “Info” filter in the report.
 
-## 0.9.2 – 2026-11-03
+### Fixed
+
+- Fixed saving the HTML report when a scan contains only informational (INFO) findings.
+
+## [0.9.2] - 2026-11-03
+
+### Fixed
+
 - Fixed missing progress during scans: nmap prints progress only to a terminal, so it now runs in a
   pseudo-terminal. The bar shows percentage and estimated time left; the log updates live.
 
-## 0.9.1 – 2026-11-03
-- The log is saved to disk also when a scan fails or finds nothing (path shown in the message).
+## [0.9.1] - 2026-11-03
+
+### Added
+
 - On the progress screen: “Copy log to clipboard” and “Open the log folder”.
 
-## 0.9.0 – 2026-11-03
+### Fixed
+
+- The log is saved to disk also when a scan fails or finds nothing (path shown in the message).
+
+## [0.9.0] - 2026-11-03
+
+### Added
+
 - Versioning: version number in the app, log, report, scan data and installer; this file.
-- “Hosts” field: automatically skips ping (-Pn) for single addresses, domain names and public addresses –
-  fixes “no hosts” when scanning from the internet with ping blocked by a firewall.
+
+### Changed
+
 - Clear messages when a scan finds no hosts or open ports.
 
-## 0.8.0
+### Fixed
+
+- “Hosts” field: automatically skips ping (-Pn) for single addresses, domain names and public addresses –
+  fixes “no hosts” when scanning from the internet with ping blocked by a firewall.
+
+## [0.8.0]
+
+### Added
+
 - Product recognition diagnostics in the log (what the scanner saw at each address).
 - Synology DSM recognition via the public API (`/webapi/query.cgi`) and relative paths.
 - “Scan log” tab in results; the log is saved with the scan.
 
-## 0.7.0
+## [0.7.0]
+
+### Added
+
 - Product recognition like an attacker (~40 rules: NAS devices, VPN gateways, Exchange, ESXi, panels, web apps).
 - CISA KEV vulnerabilities for a recognised product, even without knowing its version.
 - CVE matching for device firmware; end-of-support dates (endoflife.date + built-in).
 - Optional Shodan InternetDB view. New CVE database format (requires a full update).
 
-## 0.6.0
+## [0.6.0]
+
+### Added
+
 - “Web and internet-facing servers” section: TLS (nmap / testssl.sh), HTTP, WordPress, nuclei.
 - Higher severities for public addresses, IPv6 scanning.
 
-## 0.5.0
+## [0.5.0]
+
+### Added
+
 - Choice of CVE source: local database (offline) or vulners.com (online).
 
-## 0.4.0
+## [0.4.0]
+
+### Added
+
 - Offline local CVE database (NVD + CISA KEV + EPSS), DNS options.
 
-## 0.3.0
+## [0.3.0]
+
+### Added
+
 - Clear HTML report: issues grouped by type, fix instructions, hosts by risk.
 
-## 0.2.0
+## [0.2.0]
+
+### Added
+
 - GTK desktop application for Linux Mint, scan history, comparison with the previous scan.
 
-## 0.1.0
+## [0.1.0]
+
+### Added
+
 - nmap-based command-line scanner.
