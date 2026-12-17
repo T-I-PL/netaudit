@@ -546,7 +546,6 @@ class MainWindow(Gtk.ApplicationWindow):
         for w in (self.e_name, self.e_targets, self.c_ports, self.e_exclude, self.c_timing, self.c_dns, self.c_disc,
                   self.c_stmo, self.profiles, self.b_pdel, self.b_fav):
             w.set_sensitive(not running)
-        db_ok = getattr(self, "cvedb_info", None) is not None
         for w in (self.c_context, self.k_ipv6, self.c_tls, self.k_http, self.k_wp, self.c_nuclei, self.k_fp,
                   self.k_shodan, self.k_exp):
             w.set_sensitive(not running)

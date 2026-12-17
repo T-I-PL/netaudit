@@ -14,7 +14,6 @@ Pobieranie respektuje zmienne https_proxy / HTTPS_PROXY (np. jeśli chcesz ści�
 import csv
 import datetime as dt
 import gzip
-import io
 import json
 import os
 import re

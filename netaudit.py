@@ -24,7 +24,6 @@ UWAGA: skanuj wyłącznie sieci, do których masz uprawnienia.
 """
 import argparse
 import datetime as dt
-import html
 import ipaddress
 import json
 import os

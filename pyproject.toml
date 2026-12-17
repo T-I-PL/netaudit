@@ -1,0 +1,21 @@
+# Stage 1: tool configuration only. Packaging metadata comes with the package refactor (stage 2).
+
+[tool.ruff]
+target-version = "py39"
+line-length = 120
+
+[tool.ruff.lint]
+# pyflakes + pycodestyle errors/warnings. Stricter rule sets can be added after the refactor.
+select = ["E", "F", "W"]
+ignore = [
+    "E501",  # long lines – many long user-facing strings (PL/EN); revisit during the refactor
+    "E731",  # lambda assignment – used as a short local helper
+    "E741",  # ambiguous names (l, I) – existing code, rename during the refactor
+]
+
+[tool.ruff.lint.per-file-ignores]
+"netaudit_*.py" = ["E402"]   # modules import siblings after sys.path.insert
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

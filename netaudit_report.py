@@ -526,7 +526,6 @@ def build_html(findings, hosts, meta, extra_html=""):
                     f"{pl(n_new, 'nowe znalezisko', 'nowe znaleziska', 'nowych znalezisk')}, "
                     f"{pl(n_res, 'rozwiązane', 'rozwiązane', 'rozwiązanych')}.")
 
-    total = len(findings) or 1
     bar = "".join(
         f"<i class='v{SEV_RANK[s]}' style='flex:{n}' title='{LABEL[s]}: {n}'></i>"
         for s in SEV[:4] for n in [sum(1 for f in findings if f["sev"] == s)] if n)

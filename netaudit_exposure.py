@@ -657,11 +657,9 @@ def check(base_url, products=(), public=False, diag=None):
     if LISTING_RX.search(main["body"]):
         start.insert(0, "/")
         listed["sensitive"].insert(0, "/ (katalog główny)")
-    walked = None
     if start:
         files, wdirs, trunc = walk_listing(base, start)
         n_req += len(wdirs)
-        walked = (files, wdirs, trunc)
         classes = classify_files(files)
         verify_left = WALK_VERIFY
         php_src = []
