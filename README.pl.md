@@ -73,6 +73,7 @@ python3 -m pytest
 CI (GitHub Actions) uruchamia to samo przy każdym pushu i pull requeście. Zmiany opisuje
 [CHANGELOG.md](CHANGELOG.md) / [CHANGELOG.en.md](CHANGELOG.en.md) (Keep a Changelog).
 
-## Licencja
+## Autor i licencja
 
-[MIT](LICENSE)
+Autor: Bartłomiej Nitka. Prawa autorskie © 2026 T&I Bartłomiej Nitka.
+Udostępnione na licencji [MIT](LICENSE).
