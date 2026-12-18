@@ -87,14 +87,17 @@ def _hit(cve, score, kev=False, epss=None):
 ])
 def test_jslib_severity_like_services(hits, expected):
     out = []
-    netaudit.jslib_findings(lambda *a: out.append(a), "443/tcp", "jQuery 1.12.4", hits, 0.0)
+    cves = []
+    netaudit.jslib_findings(lambda *a, **k: (out.append(a), cves.append(k.get("cves"))),
+                            "443/tcp", "jQuery 1.12.4", hits, 0.0)
     [(sev, pid, title, detail)] = out
     assert sev == expected
+    assert [c["id"] for c in cves[0]] and len(cves[0]) == len(hits)
     assert title == "Przestarzała biblioteka JS z podatnościami"
     assert "jQuery 1.12.4" in detail
 
 
 def test_jslib_below_min_cvss_is_not_reported():
     out = []
-    netaudit.jslib_findings(lambda *a: out.append(a), "443/tcp", "jQuery 3.4.0", [_hit("CVE-X", 4.0)], 7.0)
+    netaudit.jslib_findings(lambda *a, **k: out.append(a), "443/tcp", "jQuery 3.4.0", [_hit("CVE-X", 4.0)], 7.0)
     assert out == []

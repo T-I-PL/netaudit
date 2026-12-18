@@ -8,6 +8,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-18
+
+**Findings with CVE numbers now show what each vulnerability is about.**
+
+### Added
+
+- CVE list for findings (Shodan, known vulnerabilities of a detected service version, WordPress and plugins, JS libraries): an expandable “CVE list – what they affect” table in the HTML report and a section in the app's details panel. For each CVE: the number linked to its NVD page, CVSS score, affected product, a short description (from NVD), CISA KEV / ransomware flags and EPSS. Actively exploited vulnerabilities come first, then highest CVSS.
+- Descriptions and products come from the local CVE database – no new internet requests. Without the database the list shows the numbers with NVD links.
+
 ## [0.20.0] - 2026-12-18
 
 **Configurable password masking in evidence, and tighter masking.**

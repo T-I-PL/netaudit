@@ -806,6 +806,24 @@ class MainWindow(Gtk.ApplicationWindow):
         buf.create_tag("mono", family="Monospace", paragraph_background="rgba(127,127,127,0.12)",
                        left_margin=24)
         buf.create_tag("mut", foreground="#888")
+        buf.create_tag("kev", weight=700, foreground="#c62828")
+
+        def link_tag(cid):
+            name = "cve:" + cid
+            return buf.get_tag_table().lookup(name) or buf.create_tag(
+                name, foreground="#1d7a93", underline=Pango.Underline.SINGLE)
+
+        def on_click(w, ev):
+            if ev.button != 1 or buf.get_has_selection():
+                return False
+            x, y = w.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(ev.x), int(ev.y))
+            ok, it = w.get_iter_at_location(x, y)
+            for tag in (it.get_tags() if ok else []):
+                if (tag.props.name or "").startswith("cve:"):
+                    Gio.AppInfo.launch_default_for_uri(rep_.NVD_URL + tag.props.name[4:], None)
+                    return True
+            return False
+        tv.connect("button-release-event", on_click)
         buf.set_text(T("Zaznacz znalezisko, żeby zobaczyć, co dokładnie wykryto, dowód i jak to naprawić."))
 
         def put(text, *tags):
@@ -827,6 +845,22 @@ class MainWindow(Gtk.ApplicationWindow):
                 + f" · {f['port']}\n\n", "mut")
             put(T("Co dokładnie znaleziono") + "\n", "b")
             put(T(f.get("detail") or "–") + "\n\n")
+            if f.get("cves"):
+                put(T("Lista CVE – czego dotyczą") + f" ({len(f['cves'])})\n", "b")
+                put(T("Kliknij numer, żeby otworzyć opis w NVD. Opisy pochodzą z NVD (po angielsku).") + "\n", "mut")
+                for c in f["cves"]:
+                    put(c["id"], "b", link_tag(c["id"]).props.name)
+                    put(f"  CVSS {c['score'] if c.get('score') is not None else '?'}")
+                    if c.get("epss") is not None:
+                        put(f", EPSS {c['epss'] * 100:.0f}%")
+                    if c.get("product"):
+                        put(f"  ·  {c['product']}", "b")
+                    if c.get("kev"):
+                        put("  " + T("aktywnie wykorzystywana (CISA KEV)"), "kev")
+                    put("\n")
+                    put((c.get("summary") or T("brak opisu w lokalnej bazie CVE – szczegóły pod linkiem")) + "\n",
+                        *(() if c.get("summary") else ("mut",)))
+                put("\n")
             for e in f.get("evidence") or []:
                 put(T("Dowód") + ": ", "b")
                 put(f"{e['url']} → HTTP {e['status']}, {e.get('ctype') or '-'}, {e.get('size', 0)} B\n")

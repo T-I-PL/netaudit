@@ -19,6 +19,8 @@ import ssl
 import urllib.error
 import urllib.request
 
+from netaudit_cvedb import cve_rows
+
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 I = re.I
 
@@ -454,9 +456,12 @@ def findings_for(host, detections, cvedb, min_cvss, public, add_cve_fn):
         m["version"] = m["version"] or d.get("version")
         m["evidence"].add(d["evidence"])
 
-    def add(sev, port, title, detail=""):
-        out.append({"ip": host["ip"], "hostname": host["hostname"], "port": port, "sev": sev,
-                    "title": title, "detail": detail})
+    def add(sev, port, title, detail="", cves=None):
+        f = {"ip": host["ip"], "hostname": host["hostname"], "port": port, "sev": sev,
+             "title": title, "detail": detail}
+        if cves:
+            f["cves"] = cves
+        out.append(f)
 
     for rid, m in merged.items():
         rule = RULES_BY_ID[rid]
@@ -533,9 +538,12 @@ def shodan_lookup(ip, timeout=10):
 def shodan_findings(host, data, cvedb):
     out = []
 
-    def add(sev, title, detail):
-        out.append({"ip": host["ip"], "hostname": host["hostname"], "port": "-", "sev": sev,
-                    "title": title, "detail": detail})
+    def add(sev, title, detail, cves=None):
+        f = {"ip": host["ip"], "hostname": host["hostname"], "port": "-", "sev": sev,
+             "title": title, "detail": detail}
+        if cves:
+            f["cves"] = cves
+        out.append(f)
 
     if not data or data.get("_error"):
         add("INFO", "Shodan: brak odpowiedzi", (data or {}).get("_error", "brak danych"))
@@ -566,8 +574,11 @@ def shodan_findings(host, data, cvedb):
         if kev:
             add("KRYTYCZNE", "Shodan przypisuje temu adresowi luki wykorzystywane w atakach (CISA KEV)",
                 ", ".join(v["id"] for v in kev[:6]) + f" – łącznie {len(vulns)} CVE wg Shodana. "
-                "Shodan ocenia po wersjach z banerów, więc zweryfikuj, ale atakujący widzą to samo.")
+                "Shodan ocenia po wersjach z banerów, więc zweryfikuj, ale atakujący widzą to samo.",
+                cves=cve_rows(kev))
         sev = "KRYTYCZNE" if top >= 9 else "WYSOKIE" if top >= 7 or not info else "ŚREDNIE"
+        known = {v["id"] for v in info}
         add(sev, "Shodan przypisuje temu adresowi podatności",
-            f"{len(vulns)} CVE" + (f", max CVSS {top}" if info else "") + ": " + ", ".join(vulns[:8]))
+            f"{len(vulns)} CVE" + (f", max CVSS {top}" if info else "") + ": " + ", ".join(vulns[:8]),
+            cves=cve_rows(info + [{"id": v} for v in vulns if v not in known]))
     return out
