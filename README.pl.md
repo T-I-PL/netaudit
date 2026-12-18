@@ -83,6 +83,12 @@ istnieje, nic nie robi, więc zwykłe scalenia bez zmiany wersji są bezpieczne.
 workflow kończy się błędem i niczego nie tworzy; po dopisaniu sekcji uruchom go ręcznie
 (Actions → Release → Run workflow).
 
+Do każdego wydania dołączana jest paczka instalacyjna `netaudit-<VERSION>.zip` (rozpakowuje się do folderu
+`netaudit/`). Co do niej trafia, określa jedna lista: `PACKAGE_FILES` w
+[.github/scripts/build_package.py](.github/scripts/build_package.py); testy, pliki CI i konfiguracja narzędzi
+zostają poza paczką. Żeby dołączyć paczkę do starszego wydania, uruchom workflow ręcznie i podaj tag tego wydania
+(np. `v0.20.0`); paczka zbuduje się z tego tagu.
+
 ## Autor i licencja
 
 Autor: Bartłomiej Nitka. Prawa autorskie © 2026 T&I Bartłomiej Nitka.

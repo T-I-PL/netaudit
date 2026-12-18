@@ -83,6 +83,12 @@ exists, it does nothing, so ordinary merges without a version bump are safe. If 
 the workflow fails without creating anything; add the section and run it again by hand
 (Actions → Release → Run workflow).
 
+Each release gets the installation package `netaudit-<VERSION>.zip` attached (it unpacks to a `netaudit/`
+folder). What goes into it is listed in one place: `PACKAGE_FILES` in
+[.github/scripts/build_package.py](.github/scripts/build_package.py); tests, CI files and tool configuration stay
+out. To attach the package to an older release, run the workflow by hand with that release's tag
+(e.g. `v0.20.0`); the package is built from the tag.
+
 ## Author and license
 
 Author: Bartłomiej Nitka. Copyright © 2026 T&I Bartłomiej Nitka.
