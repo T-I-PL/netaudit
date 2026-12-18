@@ -73,6 +73,16 @@ python3 -m pytest
 CI (GitHub Actions) uruchamia to samo przy każdym pushu i pull requeście. Zmiany opisuje
 [CHANGELOG.md](CHANGELOG.md) / [CHANGELOG.en.md](CHANGELOG.en.md) (Keep a Changelog).
 
+### Wydania
+
+Wydania tworzą się automatycznie. Żeby wydać wersję, w tym samym PR podbij `VERSION` i dodaj sekcję
+`## [x.y.z]` w `CHANGELOG.md` (i `CHANGELOG.en.md`). Po scaleniu do `main`
+[workflow Release](.github/workflows/release.yml) sprawdza, czy istnieje tag `v<VERSION>`; jeśli nie, tworzy tag
+na tym commicie i GitHub Release z treścią sekcji changeloga (po polsku, niżej po angielsku). Jeśli tag już
+istnieje, nic nie robi, więc zwykłe scalenia bez zmiany wersji są bezpieczne. Gdy brakuje sekcji w changelogu,
+workflow kończy się błędem i niczego nie tworzy; po dopisaniu sekcji uruchom go ręcznie
+(Actions → Release → Run workflow).
+
 ## Autor i licencja
 
 Autor: Bartłomiej Nitka. Prawa autorskie © 2026 T&I Bartłomiej Nitka.

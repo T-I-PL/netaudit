@@ -73,6 +73,16 @@ python3 -m pytest
 CI (GitHub Actions) runs the same on every push and pull request. Changes are listed in
 [CHANGELOG.en.md](CHANGELOG.en.md) / [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog).
 
+### Releases
+
+Releases are automatic. To release a version, bump `VERSION` and add a matching `## [x.y.z]` section
+to `CHANGELOG.md` (and `CHANGELOG.en.md`) in the same PR. After the merge to `main` the
+[Release workflow](.github/workflows/release.yml) checks whether tag `v<VERSION>` exists; if not, it creates the
+tag on that commit and a GitHub Release with the changelog section (Polish, English below). If the tag already
+exists, it does nothing, so ordinary merges without a version bump are safe. If the changelog section is missing,
+the workflow fails without creating anything; add the section and run it again by hand
+(Actions → Release → Run workflow).
+
 ## Author and license
 
 Author: Bartłomiej Nitka. Copyright © 2026 T&I Bartłomiej Nitka.
