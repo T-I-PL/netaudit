@@ -24,6 +24,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 ### Fixed
 
 - Password masking in evidence now covers indexed PHP array assignments, e.g. `$db['default']['password'] = '…'`, `$_ENV['DB_PASSWORD'] = '…'` or `$config['db_pass'] => '…'`. Previously such passwords appeared in the report in plain text.
+- A quoted password containing spaces (e.g. `'password' => 'my secret pass'`) is now masked in full; previously only the part before the first space was hidden. Quoted values, e.g. a whole `connectionString="…"`, are now masked from quote to quote.
 
 ## [0.19.0] - 2026-12-17
 

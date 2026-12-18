@@ -46,6 +46,28 @@ def test_php_array_index_keeps_non_secret_values():
     assert "Hidden77" not in out
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("$db['password'] = 'my secret pass';", "$db['password'] = '" + MASK + "';"),
+    ('$db["password"] = "two words";', '$db["password"] = "' + MASK + '";'),
+    ("define('DB_PASSWORD', 'correct horse battery');", "define('DB_PASSWORD', '" + MASK + "');"),
+    ("'password' => 'with space',", "'password' => '" + MASK + "',"),
+    ('{"password": "json with spaces"}', '{"password": "' + MASK + '"}'),
+    ('DB_PASSWORD="quoted env value"', 'DB_PASSWORD="' + MASK + '"'),
+])
+def test_masks_whole_quoted_value_with_spaces(text, expected):
+    assert exq.redact(text) == expected
+
+
+def test_quoted_value_does_not_swallow_next_field():
+    out = exq.redact("{\"password\": \"a b\", \"user\": \"app\"}")
+    assert "a b" not in out
+    assert '"user": "app"' in out
+
+
+def test_empty_quoted_password_is_left_as_is():
+    assert exq.redact("$db['password'] = '';") == "$db['password'] = '';"
+
+
 def test_masks_json_values():
     out = exq.redact('{"user": "app", "password": "json-secret-1", "token": "tok_abcdef0123"}')
     assert "json-secret-1" not in out

@@ -24,6 +24,7 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 ### Naprawiono
 
 - Maskowanie haseł w dowodach obejmuje teraz przypisania do tablic PHP z indeksem, np. `$db['default']['password'] = '…'`, `$_ENV['DB_PASSWORD'] = '…'` czy `$config['db_pass'] => '…'`. Wcześniej takie hasła trafiały do raportu jawnym tekstem.
+- Hasło w cudzysłowie zawierające spacje (np. `'password' => 'moje tajne hasło'`) jest maskowane w całości; wcześniej ukryta była tylko część do pierwszej spacji. Wartości w cudzysłowie, np. cały `connectionString="…"`, są teraz maskowane od cudzysłowu do cudzysłowu.
 
 ## [0.19.0] - 2026-12-17
 

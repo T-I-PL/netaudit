@@ -50,12 +50,19 @@ def raw(url, limit=64 * 1024, timeout=6):
 
 
 SECRET_LINE = re.compile(r"""((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"""
-                         r"""connectionstring|db_pass\w*|auth\w*|credentials?|validationkey|decryptionkey)\w*(?:["']?\])*["']?\s*(?:=>|[:=,])\s*["']?)([^"'\s<,;)}]+)""", re.I)
+                         r"""connectionstring|db_pass\w*|auth\w*|credentials?|validationkey|decryptionkey)\w*(?:["']?\])*["']?\s*(?:=>|[:=,])\s*)"""
+                         r"""(?:"([^"\n]+)"|'([^'\n]+)'|([^"'\s<,;)}]+))""", re.I)
+# Wartość w cudzysłowie maskujemy w całości (także ze spacjami), cudzysłowy zostają dla czytelności.
+
+
+def _mask_line_value(m):
+    q = '"' if m.group(2) is not None else "'" if m.group(3) is not None else ""
+    return m.group(1) + q + "••••••" + q
 
 
 def redact(text):
     """Maskuje wartości haseł/kluczy i skróty z .htpasswd – dowód w raporcie nie może być nowym wyciekiem."""
-    text = SECRET_LINE.sub(lambda m: m.group(1) + "••••••", text)
+    text = SECRET_LINE.sub(_mask_line_value, text)
     text = re.sub(r"^([\w.@-]+):(\$apr1\$|\$2[aby]\$|\{SHA\})?[./0-9A-Za-z$+=]{8,}$", r"\1:••••••", text, flags=re.M)
     text = re.sub(r"(<(?:password|pass|pwd|secret|key|token)[^>]*>)[^<]+(</)", r"\1••••••\2", text, flags=re.I)
     text = re.sub(r"(-----BEGIN [A-Z ]*PRIVATE KEY-----).*?(-----END)", r"\1 •••••• \2", text, flags=re.S)
