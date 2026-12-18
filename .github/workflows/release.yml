@@ -2,14 +2,23 @@ name: Release
 
 # After every push to main (e.g. a merged PR): read VERSION and, if tag v<VERSION>
 # does not exist yet, create it on this commit together with a GitHub Release whose
-# notes come from CHANGELOG.md (PL) + CHANGELOG.en.md (EN). If the tag exists: nothing.
-# Can also be started by hand (Actions -> Release -> Run workflow), e.g. after fixing
-# a missing CHANGELOG section.
+# notes come from CHANGELOG.md (PL) + CHANGELOG.en.md (EN), with the installation
+# package netaudit-<VERSION>.zip attached. If the tag exists: nothing.
+#
+# Manual run (Actions -> Release -> Run workflow):
+#   - "tag" empty: the same as after a push (e.g. after fixing a missing CHANGELOG section);
+#   - "tag" set, e.g. v0.20.0: build the package from that tag and attach it to its
+#     existing release (skipped if the release already has it).
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to attach the package to (e.g. v0.20.0); empty = normal release check"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -20,7 +29,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.tag == '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,9 +53,11 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build release notes from the changelog
+      - name: Build release notes and the installation package
         if: steps.check.outputs.exists == 'false'
-        run: python3 .github/scripts/release_notes.py "${{ steps.check.outputs.version }}" > "$RUNNER_TEMP/notes.md"
+        run: |
+          python3 .github/scripts/release_notes.py "${{ steps.check.outputs.version }}" > "$RUNNER_TEMP/notes.md"
+          python3 .github/scripts/build_package.py . "$RUNNER_TEMP/dist"
 
       - name: Create tag and GitHub Release
         if: steps.check.outputs.exists == 'false'
@@ -59,4 +70,43 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "NetAudit $VERSION" \
-            --notes-file "$RUNNER_TEMP/notes.md"
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "$RUNNER_TEMP/dist/netaudit-$VERSION.zip"
+
+  attach:
+    if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the tag name
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.+-][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "::error::Not a release tag: '$TAG'"
+            exit 1
+          fi
+
+      # The packaging script lives on main and may be newer than the tag,
+      # so check out main and build from a worktree of the tag.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build the package from the tag and attach it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/src" "refs/tags/$TAG"
+          version="$(tr -d '[:space:]' < "$RUNNER_TEMP/src/VERSION")"
+          if [[ "v$version" != "$TAG" ]]; then
+            echo "::error::VERSION at $TAG is '$version', expected '${TAG#v}'"
+            exit 1
+          fi
+          asset="netaudit-$version.zip"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qxF "$asset"; then
+            echo "Release $TAG already has $asset - nothing to do."
+            exit 0
+          fi
+          python3 .github/scripts/build_package.py "$RUNNER_TEMP/src" "$RUNNER_TEMP/dist"
+          gh release upload "$TAG" "$RUNNER_TEMP/dist/$asset" --repo "$GITHUB_REPOSITORY"
