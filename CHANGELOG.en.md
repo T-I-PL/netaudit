@@ -8,7 +8,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
-## [0.19.1] - 2026-12-18
+## [0.20.0] - 2026-12-18
+
+**Configurable password masking in evidence, and tighter masking.**
 
 ### Added
 

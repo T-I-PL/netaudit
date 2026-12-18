@@ -8,7 +8,9 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
-## [0.19.1] - 2026-12-18
+## [0.20.0] - 2026-12-18
+
+**Konfigurowalne maskowanie haseł w dowodach i szczelniejsze maskowanie.**
 
 ### Dodano
 
