@@ -34,6 +34,8 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
+from netaudit_cvedb import cve_rows
+
 # ---------------------------------------------------------------------------
 # Reguły
 # ---------------------------------------------------------------------------
@@ -306,9 +308,12 @@ def parse_nmap_xml(path, hosts):
 def analyze(host, min_cvss, cvedb=None, context="auto", public=True, public_mode=None):
     out = []
 
-    def add(sev, port, title, detail=""):
-        out.append({"ip": host["ip"], "hostname": host["hostname"], "port": port,
-                    "sev": sev, "title": title, "detail": detail})
+    def add(sev, port, title, detail="", cves=None):
+        f = {"ip": host["ip"], "hostname": host["hostname"], "port": port,
+             "sev": sev, "title": title, "detail": detail}
+        if cves:
+            f["cves"] = cves
+        out.append(f)
 
     # --- system operacyjny ---
     os_texts = [(n, f"fingerprint OS, pewność {a}%") for n, a in host["os"][:2] if a >= 90]
@@ -411,7 +416,8 @@ def analyze(host, min_cvss, cvedb=None, context="auto", public=True, public_mode
                          ", ".join(f"{i} ({s})" for s, i in cves[:5])
                 if exploit:
                     detail += " — istnieją publiczne exploity"
-                add(sev, pid, "Znane podatności dla wykrytej wersji", detail)
+                add(sev, pid, "Znane podatności dla wykrytej wersji", detail,
+                    cves=cve_rows([{"id": i, "score": s} for s, i in cves], cvedb))
 
         analyze_web(p, pid, sc, add, cvedb, min_cvss)
 
@@ -580,13 +586,13 @@ def add_local_cve_findings(add, pid, svc_str, hits, min_cvss):
         rans = any(h["ransomware"] for h in kev)
         add("KRYTYCZNE", pid, "Podatność aktywnie wykorzystywana przez atakujących (CISA KEV)",
             f"{svc_str} — " + ", ".join(f"{h['id']} (CVSS {h['score'] or '?'}{ep(h)})" for h in kev[:5])
-            + (" — używana w kampaniach ransomware" if rans else ""))
+            + (" — używana w kampaniach ransomware" if rans else ""), cves=cve_rows(kev))
     if rest:
         top = max(h["score"] or 0 for h in rest)
         sev = "KRYTYCZNE" if top >= 9 else "WYSOKIE" if top >= 7 else "ŚREDNIE" if top >= 4 else "NISKIE"
         add(sev, pid, "Znane podatności dla wykrytej wersji",
             f"{svc_str} — {len(rest)} CVE, max CVSS {top}: "
-            + ", ".join(f"{h['id']} (CVSS {h['score']}{ep(h)})" for h in rest[:5]))
+            + ", ".join(f"{h['id']} (CVSS {h['score']}{ep(h)})" for h in rest[:5]), cves=cve_rows(rest))
 
 
 def jslib_findings(add, pid, lib_str, hits, min_cvss):
@@ -605,7 +611,8 @@ def jslib_findings(add, pid, lib_str, hits, min_cvss):
     tag = " — aktywnie wykorzystywana (CISA KEV)" if kev else ""
     add(sev, pid, "Przestarzała biblioteka JS z podatnościami",
         f"{lib_str} — {len(pool)} CVE, max CVSS {top}{tag}: "
-        + ", ".join(f"{h['id']} (CVSS {h['score'] or '?'}{ep(h)})" for h in pool[:5]))
+        + ", ".join(f"{h['id']} (CVSS {h['score'] or '?'}{ep(h)})" for h in pool[:5]), cves=cve_rows(pool))
+
 
 
 # ---------------------------------------------------------------------------

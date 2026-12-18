@@ -485,7 +485,28 @@ class CveDB:
                 out.append({"id": cid, "score": score, "cvss_ver": sver, "summary": summ,
                             "kev": kadded is not None, "ransomware": (rans or "").lower() == "known",
                             "epss": ep, "epss_pct": pct})
+        self._add_products(out)
         return out
+
+    def _add_products(self, rows):
+        """Dopisuje do CVE nazwę produktu, którego dotyczy (z dopasowań CPE), np. "apache http_server"."""
+        if not rows or not self._has_index("ix_cve"):
+            return
+        prods = {}
+        ids = [r["id"] for r in rows]
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            q = ",".join("?" * len(part))
+            for cid, vendor, product in self.con.execute(
+                    f"SELECT DISTINCT cve, vendor, product FROM cpe_match WHERE cve IN ({q})", part):
+                lst = prods.setdefault(cid, [])
+                name = product if vendor in ("*", "-", "") or product.startswith(vendor) else f"{vendor} {product}"
+                name = name.replace("_", " ")
+                if name not in lst:
+                    lst.append(name)
+        for r in rows:
+            lst = sorted(prods.get(r["id"], []))
+            r["product"] = ", ".join(lst[:3]) + (f" +{len(lst) - 3}" if len(lst) > 3 else "")
 
     def kev_for_product(self, vendor=None, products=None):
         """Podatności z katalogu KEV dla produktu (dowolna wersja). vendor/products mogą być None."""
@@ -517,6 +538,37 @@ class CveDB:
 
     def close(self):
         self.con.close()
+
+
+CVE_ROWS_MAX = 100   # tyle CVE (najgroźniejszych) trafia do listy przy znalezisku
+
+
+def cve_rows(hits, cvedb=None):
+    """Lista CVE do znaleziska (raport, GUI): identyfikator, CVSS, produkt, krótki opis, KEV, EPSS.
+
+    hits: słowniki z lokalnej bazy (CveDB.lookup/_enrich) albo same {"id", "score"} – wtedy, o ile jest
+    lokalna baza, opis i produkt są z niej dociągane. Bez bazy zostaje sam numer (i link do NVD w raporcie).
+    Kolejność: najpierw aktywnie wykorzystywane (KEV), potem malejąco wg CVSS i EPSS."""
+    by_id = {}
+    for h in hits or []:
+        if h.get("id") and h["id"] not in by_id:
+            by_id[h["id"]] = dict(h)
+    if cvedb is not None:
+        missing = [i for i, h in by_id.items() if "summary" not in h]
+        if missing:
+            try:
+                for e in cvedb._enrich(set(missing)):
+                    h = by_id[e["id"]]
+                    for k, v in e.items():
+                        if v is not None and h.get(k) is None:
+                            h[k] = v
+            except Exception:  # noqa: BLE001
+                pass
+    rows = [{"id": h["id"], "score": h.get("score"), "product": h.get("product") or "",
+             "summary": (h.get("summary") or "")[:400], "kev": bool(h.get("kev")),
+             "ransomware": bool(h.get("ransomware")), "epss": h.get("epss")} for h in by_id.values()]
+    rows.sort(key=lambda r: (not r["kev"], -(r["score"] or 0), -(r["epss"] or 0), r["id"]))
+    return rows[:CVE_ROWS_MAX]
 
 
 def match_eol(rows, version):

@@ -458,6 +458,43 @@ def ev_snippet(s):
     return NT(s)
 
 
+NVD_URL = "https://nvd.nist.gov/vuln/detail/"
+
+
+def cvss_rank(score):
+    """CVSS → klasa koloru jak poziomy ważności (v0 krytyczne … v3 niskie)."""
+    if score is None:
+        return 4
+    return 0 if score >= 9 else 1 if score >= 7 else 2 if score >= 4 else 3
+
+
+def cves_html(f):
+    """Rozwijana tabela CVE przy znalezisku: numer z linkiem do NVD, CVSS, czego dotyczy i krótki opis."""
+    cv = f.get("cves") or []
+    if not cv:
+        return ""
+    rows = []
+    for c in cv:
+        tags = []
+        if c.get("kev"):
+            tags.append("<span class='kev'>aktywnie wykorzystywana (CISA KEV)</span>")
+        if c.get("ransomware"):
+            tags.append("<span class='kev'>ransomware</span>")
+        if c.get("epss") is not None:
+            tags.append(f"<span class='epss'>EPSS {c['epss'] * 100:.0f}%</span>")
+        prod = f"<b>{NT(E(c['product']))}</b> " if c.get("product") else ""
+        summ = (NT(E(c["summary"])) if c.get("summary")
+                else "<span class='mut'>brak opisu w lokalnej bazie CVE – szczegóły pod linkiem</span>")
+        sc = c.get("score")
+        rows.append(
+            f"<tr><td class='ip'><a href='{NVD_URL}{E(c['id'])}' rel='noopener noreferrer'>{E(c['id'])}</a></td>"
+            f"<td><span class='pill v{cvss_rank(sc)}'>{sc if sc is not None else '?'}</span></td>"
+            f"<td>{prod}{' '.join(tags)}<div class='cdesc'>{summ}</div></td></tr>")
+    return (f"<details class='ev cves'><summary>Lista CVE – czego dotyczą ({len(cv)})</summary>"
+            "<table class='cvet'><thead><tr><th>CVE</th><th>CVSS</th><th>Czego dotyczy (opis z NVD)</th></tr></thead>"
+            f"<tbody>{''.join(rows)}</tbody></table></details>")
+
+
 def evidence_html(f, hosts):
     evs = f.get("evidence") or []
     cmds = verify_for(f, hosts)
@@ -548,7 +585,7 @@ def build_html(findings, hosts, meta, extra_html=""):
             f"<tr data-q='{E((f['ip'] + ' ' + (f.get('hostname') or '')).lower())}'>"
             f"<td class='ip'>{E(f['ip'])}</td><td>{NT(E(f.get('hostname') or ''))}</td>"
             f"<td class='ip'>{E(str(f['port']))}</td><td class='det'>{'' if same else E(T(f.get('detail') or ''))}"
-            f"{' <span class=new>nowe</span>' if f.get('new') else ''}{evidence_html(f, hosts)}</td></tr>"
+            f"{' <span class=new>nowe</span>' if f.get('new') else ''}{cves_html(f)}{evidence_html(f, hosts)}</td></tr>"
             for f in sorted(g["items"], key=lambda f: ipkey(f["ip"])))
         advice = ""
         if why:
@@ -771,6 +808,16 @@ details.ev{border:0;background:none;margin:6px 0 0}
 details.ev>summary{padding:2px 0;font-size:13px;color:var(--v3);display:inline-flex}
 details.ev>summary::before{width:5px;height:5px}
 .evl{font-size:13px;margin-top:6px}
+table.cvet{margin-top:6px;font-size:13px;background:var(--soft);border-radius:6px}
+table.cvet td,table.cvet th{padding:5px 8px;border-bottom:1px solid var(--line)}
+table.cvet a{color:var(--v3);white-space:nowrap}
+table.cvet .pill{display:inline-block;white-space:nowrap}
+table.cvet th{white-space:nowrap}
+table.cvet td:nth-child(-n+2){width:1%;white-space:nowrap}
+.pill.v4{background:var(--v4)}
+.cdesc{margin-top:2px}
+.kev{display:inline-block;font-size:11.5px;font-weight:650;color:#fff;background:var(--v0);border-radius:4px;padding:0 5px;margin-right:4px}
+.epss{display:inline-block;font-size:11.5px;color:var(--mut);margin-right:4px}
 .evl a{color:var(--v3);word-break:break-all}
 pre{margin:4px 0 0;padding:8px 10px;background:var(--soft);border-radius:6px;font-size:12.5px;white-space:pre-wrap;
 word-break:break-word;font-family:ui-monospace,"DejaVu Sans Mono",Menlo,monospace}

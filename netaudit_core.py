@@ -545,9 +545,10 @@ class ScanJob(threading.Thread):
                             hits += db.lookup_product(prod, lib["version"])
                     if hits:
                         acc = []
-                        na.jslib_findings(lambda s, pid, t, d: acc.append(
+                        na.jslib_findings(lambda s, pid, t, d, cves=None: acc.append(
                             {"ip": f["ip"], "hostname": f.get("hostname", ""), "port": f["port"],
-                             "sev": s, "title": t, "detail": d + f" [{lib['loc']}]"}),
+                             "sev": s, "title": t, "detail": d + f" [{lib['loc']}]",
+                             **({"cves": cves} if cves else {})}),
                             f["port"], f"{lib['name']} {lib['version']}", hits, p["min_cvss"])
                         findings += acc
             finally:

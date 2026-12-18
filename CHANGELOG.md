@@ -8,6 +8,15 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-18
+
+**Przy znaleziskach z numerami CVE widać, czego dotyczy każda luka.**
+
+### Dodano
+
+- Lista CVE przy znaleziskach (Shodan, podatności wykrytej wersji usługi, WordPress i wtyczki, biblioteki JS): w raporcie HTML rozwijana tabela „Lista CVE – czego dotyczą”, w aplikacji sekcja w panelu szczegółów. Dla każdego CVE: numer z linkiem do opisu w NVD, ocena CVSS, produkt, którego dotyczy, krótki opis (z NVD, po angielsku), oznaczenie CISA KEV / ransomware i EPSS. Kolejność: najpierw luki aktywnie wykorzystywane, potem od najwyższego CVSS.
+- Opisy i produkty pochodzą z lokalnej bazy CVE – bez nowych zapytań do internetu. Bez bazy lista pokazuje same numery z linkami do NVD.
+
 ## [0.20.0] - 2026-12-18
 
 **Konfigurowalne maskowanie haseł w dowodach i szczelniejsze maskowanie.**
