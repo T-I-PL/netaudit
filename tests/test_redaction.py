@@ -22,14 +22,28 @@ def test_masks_php_define_and_array_literals():
         assert secret not in out
 
 
-@pytest.mark.xfail(strict=True, reason="Known gap in 0.19.0: SECRET_LINE does not allow ']' between the key "
-                   "and '=', so PHP array-index assignments ($db['password'] = '…') are not masked.")
 @pytest.mark.parametrize("text, secret", [
     ("$db['default']['password'] = 'CiPass123';", "CiPass123"),
+    ('$db["default"]["password"] = "DqPass456";', "DqPass456"),
+    ("$db['password']='NoSpace789';", "NoSpace789"),
     ("$config['db_pass'] => 'P@ssw0rd99';", "P@ssw0rd99"),
+    ("$cfg['db']['pass'] = 'ShortKey11';", "ShortKey11"),
+    ("$_ENV['DB_PASSWORD'] = 'EnvPass22';", "EnvPass22"),
+    ("$settings['auth_key'] = 'AuthKey33';", "AuthKey33"),
+    ("$conf[password] = 'Bare44Pass';", "Bare44Pass"),
+    ('"password" => "DblArrow55",', "DblArrow55"),
+    ("$db = array('hostname' => 'localhost', 'password' => 'ArrIn66',);", "ArrIn66"),
 ])
 def test_masks_php_array_index_assignment(text, secret):
-    assert secret not in exq.redact(text)
+    out = exq.redact(text)
+    assert secret not in out
+    assert MASK in out
+
+
+def test_php_array_index_keeps_non_secret_values():
+    out = exq.redact("$db['default']['hostname'] = 'db.local';\n$db['default']['password'] = 'Hidden77';")
+    assert "$db['default']['hostname'] = 'db.local';" in out
+    assert "Hidden77" not in out
 
 
 def test_masks_json_values():

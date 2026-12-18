@@ -50,7 +50,7 @@ def raw(url, limit=64 * 1024, timeout=6):
 
 
 SECRET_LINE = re.compile(r"""((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"""
-                         r"""connectionstring|db_pass\w*|auth\w*|credentials?|validationkey|decryptionkey)\w*["']?\s*(?:=>|[:=,])\s*["']?)([^"'\s<,;)}]+)""", re.I)
+                         r"""connectionstring|db_pass\w*|auth\w*|credentials?|validationkey|decryptionkey)\w*(?:["']?\])*["']?\s*(?:=>|[:=,])\s*["']?)([^"'\s<,;)}]+)""", re.I)
 
 
 def redact(text):

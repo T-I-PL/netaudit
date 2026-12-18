@@ -8,6 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-18
+
 ### Added
 
 - Git repository: README (EN and PL), MIT licence, `.gitignore` (scan data, reports, zips, venv), this file in Keep a Changelog format.
@@ -18,6 +20,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 - Server edition docs moved to `docs/` (`docs/README_SERVER.md`, `docs/README_SERVER.en.md`); `install-server.sh` copies them from there.
 - Removed unused imports and variables (no behaviour change).
+
+### Fixed
+
+- Password masking in evidence now covers indexed PHP array assignments, e.g. `$db['default']['password'] = '…'`, `$_ENV['DB_PASSWORD'] = '…'` or `$config['db_pass'] => '…'`. Previously such passwords appeared in the report in plain text.
 
 ## [0.19.0] - 2026-12-17
 

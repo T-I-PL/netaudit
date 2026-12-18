@@ -8,6 +8,8 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-18
+
 ### Dodano
 
 - Repozytorium git: README (EN i PL), licencja MIT, `.gitignore` (dane skanów, raporty, zipy, venv), ten plik w formacie Keep a Changelog.
@@ -18,6 +20,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 - Opis wersji serwerowej przeniesiony do `docs/` (`docs/README_SERVER.md`, `docs/README_SERVER.en.md`); `install-server.sh` kopiuje go stamtąd.
 - Usunięte nieużywane importy i zmienne (bez zmiany działania).
+
+### Naprawiono
+
+- Maskowanie haseł w dowodach obejmuje teraz przypisania do tablic PHP z indeksem, np. `$db['default']['password'] = '…'`, `$_ENV['DB_PASSWORD'] = '…'` czy `$config['db_pass'] => '…'`. Wcześniej takie hasła trafiały do raportu jawnym tekstem.
 
 ## [0.19.0] - 2026-12-17
 
