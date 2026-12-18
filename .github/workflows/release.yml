@@ -1,0 +1,62 @@
+name: Release
+
+# After every push to main (e.g. a merged PR): read VERSION and, if tag v<VERSION>
+# does not exist yet, create it on this commit together with a GitHub Release whose
+# notes come from CHANGELOG.md (PL) + CHANGELOG.en.md (EN). If the tag exists: nothing.
+# Can also be started by hand (Actions -> Release -> Run workflow), e.g. after fixing
+# a missing CHANGELOG section.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read VERSION and check the tag
+        id: check
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "::error::VERSION does not look like a version number: '$version'"
+            exit 1
+          fi
+          tag="v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "Tag $tag already exists - nothing to do."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Tag $tag does not exist - creating the release."
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build release notes from the changelog
+        if: steps.check.outputs.exists == 'false'
+        run: python3 .github/scripts/release_notes.py "${{ steps.check.outputs.version }}" > "$RUNNER_TEMP/notes.md"
+
+      - name: Create tag and GitHub Release
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.tag }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "NetAudit $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"
