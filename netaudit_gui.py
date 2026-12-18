@@ -362,7 +362,12 @@ class MainWindow(Gtk.ApplicationWindow):
             "(.bak, ~, .old), pliki ukryte (.htaccess, .htpasswd, .git, .svn), pliki z hasłami (config.json, "
             "sftp.json, web.config), zrzuty baz i archiwa, logi oraz to, czy serwer w ogóle wykonuje PHP. "
             "Ok. 100–130 zapytań na stronę, potwierdzanych treścią odpowiedzi – bezpieczne także dla urządzeń w LAN.")
-        for k in (self.k_os, self.k_udp, self.k_fp, self.k_exp):
+        self.k_redact = Gtk.CheckButton(label="Maskuj hasła i klucze w dowodach")
+        self.k_redact.set_tooltip_text(
+            "Hasła, klucze i tokeny znalezione w wystawionych plikach są w raporcie zastępowane kropkami. "
+            "Wyłącz, jeśli chcesz zobaczyć, jakie dokładnie hasło wyciekło – raport dostanie wtedy wyraźne "
+            "ostrzeżenie, a plik trzeba przechowywać bezpiecznie.")
+        for k in (self.k_os, self.k_udp, self.k_fp, self.k_exp, self.k_redact):
             box.pack_start(k, False, False, 0)
         cr = Gtk.Box(spacing=8)
         cr.pack_start(Gtk.Label(label="Podatności (CVE)"), False, False, 0)
@@ -527,6 +532,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.c_context.set_active_id(s.get("context") or ("auto" if s.get("public", True) else "lan"))
         self.k_fp.set_active(s.get("fingerprint", True))
         self.k_exp.set_active(s.get("exposure", True))
+        self.k_redact.set_active(s.get("redact", True))
         self.k_shodan.set_active(s.get("shodan", False))
         self.k_ipv6.set_active(s.get("ipv6", False))
         self.c_tls.set_active_id(s.get("tls", "none"))
@@ -547,7 +553,7 @@ class MainWindow(Gtk.ApplicationWindow):
                   self.c_stmo, self.profiles, self.b_pdel, self.b_fav):
             w.set_sensitive(not running)
         for w in (self.c_context, self.k_ipv6, self.c_tls, self.k_http, self.k_wp, self.c_nuclei, self.k_fp,
-                  self.k_shodan, self.k_exp):
+                  self.k_shodan, self.k_exp, self.k_redact):
             w.set_sensitive(not running)
         nuc = self.c_nuclei.get_active_id() or "off"
         self.c_nsev.set_sensitive(nuc != "off" and not running)
@@ -903,7 +909,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 "public": (self.c_context.get_active_id() or "auto") != "lan",
                 "ipv6": self.k_ipv6.get_active(), "tls": tls,
                 "fingerprint": self.k_fp.get_active(), "shodan": self.k_shodan.get_active(),
-                "exposure": self.k_exp.get_active(),
+                "exposure": self.k_exp.get_active(), "redact": self.k_redact.get_active(),
                 "http": self.k_http.get_active(), "wp": self.k_wp.get_active(), "nuclei": nuc,
                 "nuclei_sev": self.c_nsev.get_active_id() or "low", "nuclei_login": self.k_nlogin.get_active(),
                 "ports": ports, "custom_ports": custom, "extra_ports": extra if ports in ("100", "1000") else "", "timing": self.c_timing.get_active_id() or "4",
@@ -1584,6 +1590,8 @@ class MainWindow(Gtk.ApplicationWindow):
             extra.append("IPv6")
         if extra:
             sub += "\nTesty dodatkowe: " + ", ".join(extra) + "."
+        if pp.get("exposure", False) and not pp.get("redact", True):
+            sub += "\nMaskowanie haseł wyłączone – dowody zawierają jawne hasła i klucze."
         if scan.get("cve_db_date"):
             sub += f"\nCVE dopasowane offline z lokalnej bazy z {scan['cve_db_date']}."
         elif scan.get("params", {}).get("cve_source") == "vulners":

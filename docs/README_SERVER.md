@@ -54,6 +54,7 @@ Opcje `scan`:
 - `--keep N`: ile skanów tych celów trzymać w historii;
 - `--fail-on WYSOKIE`: kod wyjścia 2, gdy pojawi się nowe znalezisko o tej wadze lub wyższej;
 - `--no-wait`: nie czekaj na trwający skan;
+- `--no-redact`: nie maskuj haseł i kluczy w dowodach (raport pokazuje je jawnym tekstem i ma ostrzeżenie); to samo daje `"redact": false` w profilu;
 - `-v`: pełny log nmapa na ekranie.
 
 Jednocześnie działa tylko jeden skan. Skan z harmonogramu, który trafi na ręczny, czeka na jego koniec.

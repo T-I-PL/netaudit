@@ -12,6 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ### Added
 
+- Password masking in evidence can be turned off, e.g. to see which password actually leaked. In the app: the “Mask passwords and keys in evidence” checkbox (on by default); in the server edition: `scan --no-redact` or `"redact": false` in a profile. A report without masking carries a clear red warning, and the log and server summary point it out.
 - Git repository: README (EN and PL), MIT licence, `.gitignore` (scan data, reports, zips, venv), this file in Keep a Changelog format.
 - First automated tests (`tests/`, pytest): secret masking in evidence, secret detection in page code, JS library detection, severities depending on the scan context (internet / auto / internal network).
 - CI on GitHub Actions: ruff + pytest on every push and pull request.

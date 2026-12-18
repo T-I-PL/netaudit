@@ -616,6 +616,10 @@ def build_html(findings, hosts, meta, extra_html=""):
                    f"</div></section>")
 
     vclass = f"v{SEV_RANK[worst]}" if worst else "vok"
+    unmasked = ("" if meta.get("redact", True) else
+                "<div class='unmasked'><strong>Raport bez maskowania haseł.</strong> "
+                "Dowody pokazują hasła, klucze i tokeny jawnym tekstem. Przechowuj ten plik bezpiecznie "
+                "i nie wysyłaj go dalej bez potrzeby.</div>")
     chips = "<button class='chip on' data-f='all'>Wszystkie</button>" + "".join(
         f"<button class='chip' data-f='{SEV_RANK[s]}'>{LABEL[s]}</button>" for s in SEV
         if any(g["sev"] == s for g in groups))
@@ -624,7 +628,7 @@ def build_html(findings, hosts, meta, extra_html=""):
             f"<meta name='viewport' content='width=device-width, initial-scale=1'>"
             f"<title>Raport bezpieczeństwa – {NT(E(name))}</title><style>{CSS}</style></head><body><main>"
             f"<header><p class='brand'>NetAudit · raport bezpieczeństwa sieci</p><h1>{NT(E(name))}</h1>"
-            f"<p class='mut'>{E('   '.join(sub))}</p></header>"
+            f"<p class='mut'>{E('   '.join(sub))}</p></header>{unmasked}"
             f"<section class='verdict {vclass}'><div class='vt'><h2>{verdict}</h2><p>{verdict_sub}</p>"
             f"<p class='sum'>{summary}</p></div>"
             f"<div class='dist'><div class='bar'>{bar or '<i class=vok style=flex:1></i>'}</div>"
@@ -723,6 +727,8 @@ border-radius:10px;padding:24px 26px;display:grid;grid-template-columns:1.4fr 1f
 .verdict.v0{--c:var(--v0)}.verdict.v1{--c:var(--v1)}.verdict.v2{--c:var(--v2)}.verdict.v3{--c:var(--v3)}.verdict.vok{--c:var(--ok)}
 .verdict h2{font-size:28px;color:var(--c);margin:0 0 2px}
 .verdict p{margin:0}.verdict .sum{margin-top:12px;color:var(--mut)}
+.unmasked{margin-top:20px;padding:14px 18px;border-radius:10px;border:2px solid var(--v1);background:var(--paper);color:var(--v1)}
+.unmasked strong{margin-right:4px}
 .bar{display:flex;height:16px;border-radius:8px;overflow:hidden;gap:2px;background:var(--soft)}
 .bar i{display:block;min-width:6px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;font-size:14px}

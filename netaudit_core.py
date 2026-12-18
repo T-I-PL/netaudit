@@ -485,7 +485,10 @@ class ScanJob(threading.Thread):
                 t0 = time.time()
                 exposure = exq.check_hosts(hosts, detections, fp.endpoints,
                                            lambda ip: p.get("public", True) and na.is_public(ip),
-                                           lambda: self.cancelled, log=self._log)
+                                           lambda: self.cancelled, log=self._log,
+                                           mask=p.get("redact", True))
+                if not p.get("redact", True):
+                    self._log("  UWAGA: maskowanie haseł wyłączone – dowody w raporcie zawierają jawne hasła i klucze.")
                 self._log(f"Czas etapu: {fmt_duration(time.time() - t0)}")
                 if self.cancelled:
                     raise JobCancelled()
@@ -656,4 +659,5 @@ def report_meta(scan, scans=None):
             "trend": trend_rows(scan, scans),
             "duration": scan.get("duration"), "compared_to": scan.get("compared_to"),
             "context": scan.get("params", {}).get("context", "auto"),
+            "redact": scan.get("params", {}).get("redact", True),
             "resolved": scan.get("resolved", [])}

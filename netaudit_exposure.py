@@ -60,8 +60,12 @@ def _mask_line_value(m):
     return m.group(1) + q + "••••••" + q
 
 
-def redact(text):
-    """Maskuje wartości haseł/kluczy i skróty z .htpasswd – dowód w raporcie nie może być nowym wyciekiem."""
+def redact(text, mask=True):
+    """Maskuje wartości haseł/kluczy i skróty z .htpasswd – dowód w raporcie nie może być nowym wyciekiem.
+    mask=False (opcja skanu „redact”: False) zostawia tekst bez zmian – świadomy wybór użytkownika,
+    który chce zobaczyć, jakie hasło faktycznie wyciekło; raport dostaje wtedy wyraźne ostrzeżenie."""
+    if not mask:
+        return text
     text = SECRET_LINE.sub(_mask_line_value, text)
     text = re.sub(r"^([\w.@-]+):(\$apr1\$|\$2[aby]\$|\{SHA\})?[./0-9A-Za-z$+=]{8,}$", r"\1:••••••", text, flags=re.M)
     text = re.sub(r"(<(?:password|pass|pwd|secret|key|token)[^>]*>)[^<]+(</)", r"\1••••••\2", text, flags=re.I)
@@ -197,7 +201,7 @@ def _script_srcs(body, base):
     return out
 
 
-def scan_client_code(base, main_body, max_js=12):
+def scan_client_code(base, main_body, max_js=12, mask=True):
     """Szuka w HTML strony i w jej plikach JS: (1) zaszytych kluczy/tokenów, (2) endpointów z action=.
     Zwraca (findings, endpoints, n_req). Pobiera tylko pliki JS strony – żadnych zapytań zgadywanych."""
     sources = [("/", main_body)]
@@ -209,6 +213,7 @@ def scan_client_code(base, main_body, max_js=12):
             sources.append((url if url.startswith(base) else url, r["body"]))
     seen_secret, groups = set(), {}       # jedna wartość = jedno znalezisko (bez względu na sposób wykrycia)
     endpoints = {}
+    hide = _mask_secret if mask else (lambda v: v)
 
     def _loc(src):
         return src if src == "/" or not src.startswith(base) else src[len(base):] or "/"
@@ -220,20 +225,20 @@ def scan_client_code(base, main_body, max_js=12):
                 if val in seen_secret:
                     continue
                 seen_secret.add(val)
-                groups.setdefault(sev, []).append((name, _loc(src), _mask_secret(val) if m.lastindex else "", body, m.start()))
+                groups.setdefault(sev, []).append((name, _loc(src), hide(val) if m.lastindex else "", body, m.start()))
         for m in SECRET_NAMED.finditer(body):
             val = m.group(2)
             if val in seen_secret or not _looks_secret(val):
                 continue
             seen_secret.add(val)
-            groups.setdefault("WYSOKIE", []).append((m.group(1).lower(), _loc(src), _mask_secret(val), body, m.start()))
+            groups.setdefault("WYSOKIE", []).append((m.group(1).lower(), _loc(src), hide(val), body, m.start()))
         for m in SECRET_QUERY.finditer(body):
             val = m.group(2)
             if val in seen_secret or not _looks_secret(val):
                 continue
             seen_secret.add(val)
             groups.setdefault("WYSOKIE", []).append((m.group(1).lower() + "= (w adresie żądania)",
-                                                      _loc(src), _mask_secret(val), body, m.start()))
+                                                      _loc(src), hide(val), body, m.start()))
         for m in ENDPOINT_RX.finditer(body):
             ep = "/" + m.group(1).lstrip("./").lstrip("/")
             endpoints.setdefault(ep, set()).add(m.group(2).lower())
@@ -245,11 +250,13 @@ def scan_client_code(base, main_body, max_js=12):
         ev = []
         for name, loc, mask, body, pos in items[:6]:
             frag = body[max(0, pos - 24):pos + 48].replace("\n", " ").strip()
-            frag = SECRET_QUERY.sub(lambda x: x.group(0)[:x.start(2) - x.start(0)] + _mask_secret(x.group(2)), frag)
-            frag = SECRET_NAMED.sub(lambda x: x.group(0).split(x.group(2))[0] + _mask_secret(x.group(2)), frag)
-            for _n, rx, _s in SECRET_KNOWN:                 # zamaskuj też znane formaty w kontekście
-                frag = rx.sub(lambda x: _mask_secret(x.group(1)) if x.lastindex else "••••••", frag)
-            frag = redact(frag)
+            if mask:
+                frag = SECRET_QUERY.sub(lambda x: x.group(0)[:x.start(2) - x.start(0)] + hide(x.group(2)), frag)
+                frag = SECRET_NAMED.sub(lambda x: x.group(0).split(x.group(2))[0] + hide(x.group(2)), frag)
+            if mask:
+                for _n, rx, _s in SECRET_KNOWN:             # zamaskuj też znane formaty w kontekście
+                    frag = rx.sub(lambda x: hide(x.group(1)) if x.lastindex else "••••••", frag)
+            frag = redact(frag, mask)
             # etykieta rodzaju (name) zostaje w opisie znaleziska – tłumaczonym; w dowodzie tylko fragment serwera
             ev.append({"url": base + (loc if loc != "/" else "/"), "status": 200, "ctype": "—", "size": 0,
                        "snippet": f"…{frag}…"})
@@ -288,7 +295,7 @@ def scan_client_code(base, main_body, max_js=12):
     return findings, endpoints, n_req
 
 
-def evidence(url, r):
+def evidence(url, r, mask=True):
     """Dowód: co dokładnie odpowiedział serwer (bez ujawniania sekretów)."""
     ev = {"url": url, "status": r["status"], "ctype": r["ctype"].split(";")[0] or "-", "size": len(r["data"])}
     data = r["data"]
@@ -301,7 +308,7 @@ def evidence(url, r):
         ev["snippet"] = "Lista plików: " + ", ".join(names)
     else:
         lines = [ln[:140] for ln in r["body"].replace("\r", "").split("\n") if ln.strip()][:8]
-        ev["snippet"] = redact("\n".join(lines))
+        ev["snippet"] = redact("\n".join(lines), mask)
     return ev
 
 
@@ -581,7 +588,7 @@ def _sev_for_dir(d):
     return "other"
 
 
-def check(base_url, products=(), public=False, diag=None):
+def check(base_url, products=(), public=False, diag=None, mask=True):
     """Zwraca listę znalezisk (bez ip/hostname/port) dla jednej strony.
     base_url – adres strony albo lista alternatyw (http/https)."""
     out = []
@@ -590,7 +597,7 @@ def check(base_url, products=(), public=False, diag=None):
 
     def note(path, r):
         if r:
-            evid[path] = evidence(base + path, r)
+            evid[path] = evidence(base + path, r, mask)
 
     def add(sev, title, detail):
         evs = [e for pth, e in evid.items() if re.search(re.escape(pth) + r"(?![\w~-]|\.\w)", detail)]
@@ -804,7 +811,7 @@ def check(base_url, products=(), public=False, diag=None):
 
     # sekrety i endpointy w kodzie wysyłanym do przeglądarki (HTML + pliki JS strony)
     try:
-        sec, eps, nreq = scan_client_code(base, main["body"])
+        sec, eps, nreq = scan_client_code(base, main["body"], mask=mask)
         n_req += nreq
         out.extend(sec)
         if diag is not None and (sec or eps):
@@ -836,7 +843,8 @@ def cert_names(port):
     return seen
 
 
-def check_hosts(hosts, detections, endpoints_fn, public_fn, cancelled=lambda: False, workers=6, log=None):
+def check_hosts(hosts, detections, endpoints_fn, public_fn, cancelled=lambda: False, workers=6, log=None,
+                mask=True):
     """Uruchamia check() dla każdej strony WWW. Zwraca listę znalezisk z ip/hostname/port."""
     import concurrent.futures as cf
     jobs = []
@@ -866,7 +874,7 @@ def check_hosts(hosts, detections, endpoints_fn, public_fn, cancelled=lambda: Fa
         futs = {}
         for h, pid, urls, prods, pub in jobs:
             diag = []
-            futs[ex.submit(check, urls, prods, pub, diag)] = (h, pid, diag)
+            futs[ex.submit(check, urls, prods, pub, diag, mask)] = (h, pid, diag)
         for fut in cf.as_completed(futs):
             if cancelled():
                 ex.shutdown(wait=False, cancel_futures=True)

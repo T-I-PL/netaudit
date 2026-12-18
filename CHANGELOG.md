@@ -12,6 +12,7 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ### Dodano
 
+- Maskowanie haseł w dowodach można wyłączyć, np. żeby zobaczyć, jakie hasło faktycznie wyciekło. W aplikacji: pole „Maskuj hasła i klucze w dowodach” (domyślnie włączone), w wersji serwerowej: `scan --no-redact` albo `"redact": false` w profilu. Raport bez maskowania ma wyraźne czerwone ostrzeżenie, a log i podsumowanie serwera o tym przypominają.
 - Repozytorium git: README (EN i PL), licencja MIT, `.gitignore` (dane skanów, raporty, zipy, venv), ten plik w formacie Keep a Changelog.
 - Pierwsze testy automatyczne (`tests/`, pytest): maskowanie sekretów w dowodach, wykrywanie sekretów w kodzie strony, wykrywanie bibliotek JS, wagi zależne od kontekstu skanu (internet / auto / sieć wewnętrzna).
 - CI w GitHub Actions: ruff + pytest przy każdym pushu i pull requeście.
