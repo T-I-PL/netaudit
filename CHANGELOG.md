@@ -8,8 +8,13 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-18
+
+**Konfigurowalne maskowanie haseł w dowodach i szczelniejsze maskowanie.**
+
 ### Dodano
 
+- Maskowanie haseł w dowodach można wyłączyć, np. żeby zobaczyć, jakie hasło faktycznie wyciekło. W aplikacji: pole „Maskuj hasła i klucze w dowodach” (domyślnie włączone), w wersji serwerowej: `scan --no-redact` albo `"redact": false` w profilu. Raport bez maskowania ma wyraźne czerwone ostrzeżenie, a log i podsumowanie serwera o tym przypominają.
 - Repozytorium git: README (EN i PL), licencja MIT, `.gitignore` (dane skanów, raporty, zipy, venv), ten plik w formacie Keep a Changelog.
 - Pierwsze testy automatyczne (`tests/`, pytest): maskowanie sekretów w dowodach, wykrywanie sekretów w kodzie strony, wykrywanie bibliotek JS, wagi zależne od kontekstu skanu (internet / auto / sieć wewnętrzna).
 - CI w GitHub Actions: ruff + pytest przy każdym pushu i pull requeście.
@@ -18,6 +23,11 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 - Opis wersji serwerowej przeniesiony do `docs/` (`docs/README_SERVER.md`, `docs/README_SERVER.en.md`); `install-server.sh` kopiuje go stamtąd.
 - Usunięte nieużywane importy i zmienne (bez zmiany działania).
+
+### Naprawiono
+
+- Maskowanie haseł w dowodach obejmuje teraz przypisania do tablic PHP z indeksem, np. `$db['default']['password'] = '…'`, `$_ENV['DB_PASSWORD'] = '…'` czy `$config['db_pass'] => '…'`. Wcześniej takie hasła trafiały do raportu jawnym tekstem.
+- Hasło w cudzysłowie zawierające spacje (np. `'password' => 'moje tajne hasło'`) jest maskowane w całości; wcześniej ukryta była tylko część do pierwszej spacji. Wartości w cudzysłowie, np. cały `connectionString="…"`, są teraz maskowane od cudzysłowu do cudzysłowu.
 
 ## [0.19.0] - 2026-12-17
 

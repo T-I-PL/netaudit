@@ -8,8 +8,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-18
+
+**Configurable password masking in evidence, and tighter masking.**
+
 ### Added
 
+- Password masking in evidence can be turned off, e.g. to see which password actually leaked. In the app: the “Mask passwords and keys in evidence” checkbox (on by default); in the server edition: `scan --no-redact` or `"redact": false` in a profile. A report without masking carries a clear red warning, and the log and server summary point it out.
 - Git repository: README (EN and PL), MIT licence, `.gitignore` (scan data, reports, zips, venv), this file in Keep a Changelog format.
 - First automated tests (`tests/`, pytest): secret masking in evidence, secret detection in page code, JS library detection, severities depending on the scan context (internet / auto / internal network).
 - CI on GitHub Actions: ruff + pytest on every push and pull request.
@@ -18,6 +23,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 - Server edition docs moved to `docs/` (`docs/README_SERVER.md`, `docs/README_SERVER.en.md`); `install-server.sh` copies them from there.
 - Removed unused imports and variables (no behaviour change).
+
+### Fixed
+
+- Password masking in evidence now covers indexed PHP array assignments, e.g. `$db['default']['password'] = '…'`, `$_ENV['DB_PASSWORD'] = '…'` or `$config['db_pass'] => '…'`. Previously such passwords appeared in the report in plain text.
+- A quoted password containing spaces (e.g. `'password' => 'my secret pass'`) is now masked in full; previously only the part before the first space was hidden. Quoted values, e.g. a whole `connectionString="…"`, are now masked from quote to quote.
 
 ## [0.19.0] - 2026-12-17
 

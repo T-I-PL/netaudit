@@ -113,7 +113,7 @@ BASE_PARAMS = {
     "timing": "4", "os": True, "udp": True, "fingerprint": True, "exposure": True, "cve_source": "local", "context": "auto",
     "cve": True, "vulners": False, "min_cvss": 7.0, "dns": "system", "dns_server": "", "discovery": "auto",
     "public": True, "ipv6": False, "shodan": False, "tls": "nmap", "http": False, "wp": False,
-    "nuclei": "off", "nuclei_sev": "low", "nuclei_login": False, "script_timeout": "5m",
+    "nuclei": "off", "nuclei_sev": "low", "nuclei_login": False, "script_timeout": "5m", "redact": True,
 }
 
 
@@ -215,6 +215,8 @@ def summary_text(scan, ch, paths):
              f"Hosty: {len(scan['hosts'])}")
     L.append("Cele: " + V(" ".join(scan["targets"])))
     L.append("Znaleziska: " + ", ".join(f"{s} {c[s]}" for s in SEV_ORDER))
+    if not scan.get("params", {}).get("redact", True):
+        L.append("UWAGA: raport bez maskowania haseł – dowody zawierają jawne hasła i klucze.")
     L.append("")
     if ch["first"]:
         L.append("Pierwszy skan tych celów – brak porównania.")
@@ -328,6 +330,8 @@ def cmd_scan(a):
     for k in ("ports", "timing"):
         if getattr(a, k):
             params[k] = getattr(a, k)
+    if a.no_redact:
+        params["redact"] = False
     try:
         params, warn = check_params(params)
     except ValueError as e:
@@ -337,6 +341,8 @@ def cmd_scan(a):
     priv = core.nmap_privileged()
     for w in warn:
         out("[!] " + w, err=True)
+    if not params.get("redact", True):
+        out("[!] Maskowanie haseł wyłączone – raport będzie zawierał jawne hasła i klucze.", err=True)
     if not priv:
         out("[!] Bez uprawnień roota: bez UDP (SNMP/IPMI) i wykrywania systemu. Uruchom przez sudo.", err=True)
 
@@ -659,6 +665,8 @@ def main():
                    metavar="WAGA", help="zakończ kodem 2, gdy pojawi się nowe znalezisko o tej wadze lub wyższej "
                                         "(KRYTYCZNE, WYSOKIE, ŚREDNIE, NISKIE)")
     s.add_argument("--no-wait", action="store_true", help="nie czekaj, jeśli trwa inny skan")
+    s.add_argument("--no-redact", action="store_true",
+                   help="nie maskuj haseł i kluczy w dowodach (raport zawiera je jawnym tekstem)")
     s.add_argument("-v", "--verbose", action="store_true", help="pełny log nmapa na ekranie")
     s.set_defaults(fn=cmd_scan)
 

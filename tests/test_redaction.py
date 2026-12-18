@@ -22,14 +22,50 @@ def test_masks_php_define_and_array_literals():
         assert secret not in out
 
 
-@pytest.mark.xfail(strict=True, reason="Known gap in 0.19.0: SECRET_LINE does not allow ']' between the key "
-                   "and '=', so PHP array-index assignments ($db['password'] = '…') are not masked.")
 @pytest.mark.parametrize("text, secret", [
     ("$db['default']['password'] = 'CiPass123';", "CiPass123"),
+    ('$db["default"]["password"] = "DqPass456";', "DqPass456"),
+    ("$db['password']='NoSpace789';", "NoSpace789"),
     ("$config['db_pass'] => 'P@ssw0rd99';", "P@ssw0rd99"),
+    ("$cfg['db']['pass'] = 'ShortKey11';", "ShortKey11"),
+    ("$_ENV['DB_PASSWORD'] = 'EnvPass22';", "EnvPass22"),
+    ("$settings['auth_key'] = 'AuthKey33';", "AuthKey33"),
+    ("$conf[password] = 'Bare44Pass';", "Bare44Pass"),
+    ('"password" => "DblArrow55",', "DblArrow55"),
+    ("$db = array('hostname' => 'localhost', 'password' => 'ArrIn66',);", "ArrIn66"),
 ])
 def test_masks_php_array_index_assignment(text, secret):
-    assert secret not in exq.redact(text)
+    out = exq.redact(text)
+    assert secret not in out
+    assert MASK in out
+
+
+def test_php_array_index_keeps_non_secret_values():
+    out = exq.redact("$db['default']['hostname'] = 'db.local';\n$db['default']['password'] = 'Hidden77';")
+    assert "$db['default']['hostname'] = 'db.local';" in out
+    assert "Hidden77" not in out
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("$db['password'] = 'my secret pass';", "$db['password'] = '" + MASK + "';"),
+    ('$db["password"] = "two words";', '$db["password"] = "' + MASK + '";'),
+    ("define('DB_PASSWORD', 'correct horse battery');", "define('DB_PASSWORD', '" + MASK + "');"),
+    ("'password' => 'with space',", "'password' => '" + MASK + "',"),
+    ('{"password": "json with spaces"}', '{"password": "' + MASK + '"}'),
+    ('DB_PASSWORD="quoted env value"', 'DB_PASSWORD="' + MASK + '"'),
+])
+def test_masks_whole_quoted_value_with_spaces(text, expected):
+    assert exq.redact(text) == expected
+
+
+def test_quoted_value_does_not_swallow_next_field():
+    out = exq.redact("{\"password\": \"a b\", \"user\": \"app\"}")
+    assert "a b" not in out
+    assert '"user": "app"' in out
+
+
+def test_empty_quoted_password_is_left_as_is():
+    assert exq.redact("$db['password'] = '';") == "$db['password'] = '';"
 
 
 def test_masks_json_values():

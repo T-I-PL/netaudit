@@ -54,6 +54,7 @@ Scans need root (UDP for SNMP/IPMI and OS detection), so run the commands with `
 - `--keep N`: how many scans of these targets to keep in history;
 - `--fail-on HIGH`: exit code 2 when a new finding of this severity or higher appears;
 - `--no-wait`: do not wait for a running scan;
+- `--no-redact`: do not mask passwords and keys in evidence (the report shows them in plain text and carries a warning); `"redact": false` in a profile does the same;
 - `-v`: full nmap log on screen.
 
 Only one scan runs at a time. A scheduled scan that meets a manual one waits for it to finish.
