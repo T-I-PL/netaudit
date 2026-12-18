@@ -26,6 +26,7 @@ Interfejs, raporty i wszystkie teksty są dostępne **po polsku i po angielsku**
 - Dopasowanie CVE z **lokalnej** bazy (NVD JSON 2.0 + CISA KEV + EPSS + endoflife.date) – skanowana sieć nie jest wysyłana do usług zewnętrznych.
 - Ekspozycja WWW: listowanie katalogów, wystawione pliki konfiguracyjne, kopie, zrzuty, `.git`, sekrety w kodzie JS/HTML strony, przestarzałe biblioteki JS.
 - TLS przez nmap albo [testssl.sh](https://testssl.sh/), opcjonalnie [nuclei](https://github.com/projectdiscovery/nuclei).
+- Poczta i DNS domeny (moduł opcjonalny): SPF, DMARC, DKIM (typowe selektory), transfer strefy (AXFR), otwarty resolver oraz – za osobnym przełącznikiem – test open relay przerywany przed wysłaniem jakiejkolwiek wiadomości.
 - Wagi zależne od kontekstu skanu (`auto`, `internet`, `lan`).
 
 Każde znalezisko pokazuje **dokładnie, co wykryto** (adres, kod HTTP, typ, rozmiar, zamaskowany fragment odpowiedzi),
@@ -35,6 +36,7 @@ konkretną instrukcję naprawy i polecenie „sprawdź sam” (curl / openssl / 
 
 - Linux (Linux Mint / Ubuntu / Debian), Python 3.9+, nmap 7.80+
 - Edycja desktop: GTK 3 dla Pythona (`python3-gi`, `gir1.2-gtk-3.0`) – instalator doinstaluje brakujące pakiety
+- `python3-dnspython` dla modułu poczty i DNS – oba instalatory go doinstalują
 - Opcjonalnie: testssl.sh, nuclei
 - Root (albo uprawnienia nmapa) do wykrywania systemu i skanu UDP
 
@@ -58,6 +60,7 @@ Kod to na razie płaski zestaw modułów (refaktor na pakiet jest zaplanowany).
 | `netaudit_cvedb.py` | Lokalna baza CVE (SQLite) |
 | `netaudit_exposure.py` | Testy ekspozycji WWW, maskowanie sekretów, skan kodu strony, biblioteki JS |
 | `netaudit_fingerprint.py` | Rozpoznawanie produktów, Shodan InternetDB |
+| `netaudit_maildns.py` | Poczta i DNS domeny (SPF, DMARC, DKIM, AXFR, otwarty resolver, open relay) przez dnspython |
 | `netaudit_external.py` | Integracja testssl.sh i nuclei |
 | `netaudit_report.py` | Raport HTML, instrukcje naprawy i weryfikacji |
 | `netaudit_i18n.py`, `lang_en.json` | Tłumaczenia (polskie napisy są kluczami) |

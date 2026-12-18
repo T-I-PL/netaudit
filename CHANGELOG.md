@@ -8,6 +8,25 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-18
+
+**Nowy moduł: poczta i DNS domeny – SPF, DMARC, DKIM, transfer strefy, otwarty resolver i test open relay.**
+
+### Dodano
+
+- Moduł „Poczta i DNS domeny” (domyślnie wyłączony). W aplikacji: sekcja „Poczta i DNS domeny” w formularzu skanu (pole domen, dodatkowe selektory DKIM, osobne pole testu open relay). W wersji serwerowej: `scan --mail firma.pl`, `--mail-relay`, `--dkim-selector`, a w profilu `"mail"`, `"mail_domains"`, `"mail_relay"`, `"dkim_selectors"`. Pole „Cele” można zostawić puste – wtedy sprawdzana jest tylko domena, bez skanu portów.
+- SPF: brak rekordu, kilka rekordów, `+all`, `?all` lub brak `all`, przekroczony limit 10 zapytań DNS (liczony razem z zagnieżdżonymi `include`).
+- DMARC: brak rekordu, kilka rekordów, błędny rekord, `p=none`, `pct` poniżej 100, `sp=none`; subdomena bez własnego rekordu jest oceniana według rekordu domeny nadrzędnej.
+- DKIM: próba ok. 30 typowych selektorów (Microsoft 365, Google, Proton, Fastmail, Mailjet…) i selektorów z ustawień; słabe klucze RSA (poniżej 1024 bitów – wysokie, 1024 – niskie). Brak klucza pod typowymi selektorami to tylko informacja, bo prawdziwy selektor zna wyłącznie nadawca.
+- Transfer strefy (AXFR) z każdego serwera nazw domeny i test otwartego resolvera (także dla skanowanych hostów z otwartym portem 53). Otwarty resolver jest zgłaszany tylko dla adresów wystawionych do internetu – resolver w sieci wewnętrznej to norma.
+- Test open relay (osobne pole, domyślnie wyłączony): jedna rozmowa SMTP z każdym serwerem MX – `MAIL FROM` / `RCPT TO` na adres w zarezerwowanej domenie example.com, potem `RSET` i `QUIT`. Polecenie `DATA` nigdy nie jest wysyłane, więc żadna wiadomość nie wychodzi. Otwarty przekaźnik w internecie – krytyczne, w sieci wewnętrznej – średnie.
+- Każde znalezisko ma dowód (zapytanie DNS i odpowiedź serwera albo zapis rozmowy SMTP), opis „dlaczego to ważne / jak naprawić” i polecenie „sprawdź sam” (`dig`, `swaks`). Podsumowanie rekordów poczty domeny (INFO) ułatwia porównywanie kolejnych skanów.
+- Zapytania DNS przez bibliotekę dnspython – nowa zależność `python3-dnspython`, którą `install.sh` i `install-server.sh` doinstalowują automatycznie. Bez niej reszta programu działa normalnie, a moduł poczty i DNS podaje polecenie instalacji. Zapytania idą do serwera DNS systemu albo do serwera wskazanego w polu „Nazwy”. Gdy serwer DNS nie potwierdzi domeny (brak SOA), domena jest pomijana zamiast zgłaszać fałszywe „brak SPF/DMARC”.
+
+### Naprawiono
+
+- Ustawienie „Maskuj hasła i klucze w dowodach” zapisuje się teraz w profilu (wcześniej po wczytaniu profilu wracało do domyślnego).
+
 ## [0.21.0] - 2026-12-18
 
 **Przy znaleziskach z numerami CVE widać, czego dotyczy każda luka.**

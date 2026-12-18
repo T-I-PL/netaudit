@@ -48,6 +48,7 @@ fi
 missing=()
 command -v python3 >/dev/null || missing+=(python3)
 command -v nmap >/dev/null || missing+=(nmap)
+python3 -c "import dns.resolver" 2>/dev/null || missing+=(python3-dnspython)   # moduł poczta/DNS · mail/DNS module
 if (( ${#missing[@]} )); then
   m "Instaluję: ${missing[*]}" "Installing: ${missing[*]}"
   apt-get update -qq && apt-get install -y -qq "${missing[@]}"
@@ -67,7 +68,7 @@ fi
 mkdir -p "$DEST"
 rm -f "$DEST"/netaudit*.py
 for f in netaudit.py netaudit_core.py netaudit_server.py netaudit_cvedb.py netaudit_external.py \
-         netaudit_fingerprint.py netaudit_exposure.py netaudit_i18n.py netaudit_report.py \
+         netaudit_fingerprint.py netaudit_exposure.py netaudit_i18n.py netaudit_report.py netaudit_maildns.py \
          lang_en.json VERSION CHANGELOG.md CHANGELOG.en.md; do
   [[ -e "$SRC/$f" ]] && install -m 644 "$SRC/$f" "$DEST/$f"
 done

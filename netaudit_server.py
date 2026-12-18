@@ -86,6 +86,7 @@ import netaudit_core as core  # noqa: E402
 import netaudit_cvedb as cdb  # noqa: E402
 import netaudit_external as ext  # noqa: E402
 import netaudit_i18n as i18n  # noqa: E402
+import netaudit_maildns as md  # noqa: E402
 from netaudit_i18n import NT as V, T  # noqa: E402
 
 QUIET_RX = re.compile(r"^(Stats: |\S.*Timing: About |Initiating |Completed |Discovered open port |NSE: |"
@@ -114,6 +115,7 @@ BASE_PARAMS = {
     "cve": True, "vulners": False, "min_cvss": 7.0, "dns": "system", "dns_server": "", "discovery": "auto",
     "public": True, "ipv6": False, "shodan": False, "tls": "nmap", "http": False, "wp": False,
     "nuclei": "off", "nuclei_sev": "low", "nuclei_login": False, "script_timeout": "5m", "redact": True,
+    "mail": False, "mail_domains": [], "mail_relay": False, "dkim_selectors": [],
 }
 
 
@@ -130,7 +132,18 @@ def check_params(p):
     """Dopasowuje parametry profilu do serwera (brak narzędzi = łagodniejszy wariant z ostrzeżeniem)."""
     p = dict(BASE_PARAMS, **p)
     warn = []
-    if not p["targets"]:
+    if p.get("mail"):
+        if not md.HAVE_DNS:
+            raise ValueError("Moduł poczty i DNS wymaga biblioteki dnspython. Instalacja: apt install python3-dnspython")
+        doms, bad = md.parse_domains(p.get("mail_domains") or [])
+        if bad:
+            raise ValueError(f"Niepoprawna domena: {bad[0]}")
+        p["mail_domains"] = doms
+        if any(not md.SELECTOR_RX.match(x) for x in p.get("dkim_selectors") or []):
+            raise ValueError("Niepoprawny selektor DKIM (dozwolone: litery, cyfry, . - _)")
+        if not core.mail_domains(p):
+            raise ValueError("Moduł poczty i DNS: brak domeny (mail_domains albo nazwa domeny w celach).")
+    if not p["targets"] and not (p.get("mail") and p["mail_domains"]):
         raise ValueError("Profil nie ma żadnych celów.")
     for t in p["targets"] + p["exclude"]:
         if not re.match(r"^[A-Za-z0-9][A-Za-z0-9.\-:/]*$", t):
@@ -324,9 +337,15 @@ def cmd_scan(a):
         params.setdefault("name", prof["name"])
         params["name"] = params.get("name") or prof["name"]
     else:
-        if not a.targets:
+        if not a.targets and not a.mail:
             raise SystemExit(T("[!] Podaj profil (--profile) albo cele (--targets)."))
-        params = {"name": a.name or " ".join(a.targets), "targets": a.targets}
+        params = {"name": a.name or " ".join(a.targets or a.mail), "targets": a.targets or []}
+    if a.mail:
+        params.update(mail=True, mail_domains=a.mail)
+    if a.mail_relay:
+        params["mail_relay"] = True
+    if a.dkim_selector:
+        params["dkim_selectors"] = a.dkim_selector
     for k in ("ports", "timing"):
         if getattr(a, k):
             params[k] = getattr(a, k)
@@ -336,14 +355,14 @@ def cmd_scan(a):
         params, warn = check_params(params)
     except ValueError as e:
         raise SystemExit("[!] " + T(str(e)))
-    if not shutil.which("nmap"):
+    if params["targets"] and not shutil.which("nmap"):
         raise SystemExit(T("[!] Brak programu nmap. Instalacja: apt install nmap"))
     priv = core.nmap_privileged()
     for w in warn:
         out("[!] " + w, err=True)
     if not params.get("redact", True):
         out("[!] Maskowanie haseł wyłączone – raport będzie zawierał jawne hasła i klucze.", err=True)
-    if not priv:
+    if not priv and params["targets"]:
         out("[!] Bez uprawnień roota: bez UDP (SNMP/IPMI) i wykrywania systemu. Uruchom przez sudo.", err=True)
 
     res = {}
@@ -667,6 +686,13 @@ def main():
     s.add_argument("--no-wait", action="store_true", help="nie czekaj, jeśli trwa inny skan")
     s.add_argument("--no-redact", action="store_true",
                    help="nie maskuj haseł i kluczy w dowodach (raport zawiera je jawnym tekstem)")
+    s.add_argument("--mail", nargs="+", metavar="DOMENA",
+                   help="sprawdź pocztę i DNS domeny: SPF, DMARC, DKIM, AXFR, otwarty resolver "
+                        "(bez --targets – tylko domena, bez skanu portów)")
+    s.add_argument("--mail-relay", action="store_true",
+                   help="z --mail: także test open relay (rozmowa SMTP przerywana przed wysłaniem treści)")
+    s.add_argument("--dkim-selector", nargs="+", metavar="SELEKTOR",
+                   help="z --mail: dodatkowe selektory DKIM do sprawdzenia")
     s.add_argument("-v", "--verbose", action="store_true", help="pełny log nmapa na ekranie")
     s.set_defaults(fn=cmd_scan)
 

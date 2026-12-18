@@ -8,6 +8,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-18
+
+**New module: domain mail and DNS – SPF, DMARC, DKIM, zone transfer, open resolver and an open relay test.**
+
+### Added
+
+- “Domain mail and DNS” module (off by default). In the app: a “Domain mail and DNS” section in the scan form (domains field, additional DKIM selectors, a separate open relay switch). In the server edition: `scan --mail example.com`, `--mail-relay`, `--dkim-selector`, and `"mail"`, `"mail_domains"`, `"mail_relay"`, `"dkim_selectors"` in a profile. The “Targets” field can be left empty – then only the domain is checked, without a port scan.
+- SPF: missing record, multiple records, `+all`, `?all` or no `all`, more than 10 DNS lookups (nested `include`s counted).
+- DMARC: missing record, multiple records, invalid record, `p=none`, `pct` below 100, `sp=none`; a subdomain without its own record is judged by the parent domain's record.
+- DKIM: about 30 common selectors are tried (Microsoft 365, Google, Proton, Fastmail, Mailjet…) plus selectors from the settings; weak RSA keys (below 1024 bits – high, 1024 – low). No key under common selectors is only information, because only the sender knows the real selector.
+- Zone transfer (AXFR) from every name server of the domain and an open resolver test (also for scanned hosts with port 53 open). An open resolver is reported only for addresses exposed to the internet – a resolver inside the LAN is normal.
+- Open relay test (separate switch, off by default): one SMTP conversation with every MX server – `MAIL FROM` / `RCPT TO` to an address in the reserved example.com domain, then `RSET` and `QUIT`. `DATA` is never sent, so no message goes out. An open relay on the internet is critical, inside the LAN medium.
+- Every finding has evidence (the DNS query and the server's answer or the SMTP transcript), “why it matters / how to fix” and a “verify yourself” command (`dig`, `swaks`). A summary of the domain's mail records (INFO) makes later scans easy to compare.
+- DNS queries through the dnspython library – a new dependency `python3-dnspython`, added automatically by `install.sh` and `install-server.sh`. Without it the rest of the program works as before and the mail/DNS module shows the install command. Queries go to the system DNS server or the server set in the “Names” field. When the DNS server does not confirm the domain (no SOA), the domain is skipped instead of reporting false “no SPF/DMARC”.
+
+### Fixed
+
+- The “Mask passwords and keys in evidence” setting is now saved in profiles (it used to fall back to the default after loading a profile).
+
 ## [0.21.0] - 2026-12-18
 
 **Findings with CVE numbers now show what each vulnerability is about.**

@@ -26,6 +26,100 @@ def pl(n, one, few, many):
 
 # (regex na tytuł problemu, dlaczego to ważne, jak naprawić) — teksty są stałymi, mogą zawierać <code>
 FIXES = [
+    # --- poczta i DNS domeny (moduł netaudit_maildns)
+    (r"^Poczta: brak rekordu SPF",
+     "SPF to lista serwerów, które mogą wysyłać pocztę z Twojej domeny. Bez niej serwery odbiorców nie odróżnią "
+     "Twojej poczty od wiadomości podszywających się pod domenę (phishing „od prezesa”, fałszywe faktury).",
+     "Dodaj w DNS rekord TXT dla domeny, np. <code>v=spf1 mx include:spf.protection.outlook.com -all</code> "
+     "(wpisz swoje serwery i usługi wysyłające pocztę). Domena, która w ogóle nie wysyła poczty: "
+     "<code>v=spf1 -all</code>."),
+    (r"^Poczta: kilka rekordów SPF",
+     "Domena może mieć tylko jeden rekord SPF. Przy kilku odbiorcy zwracają błąd (permerror) i SPF w ogóle nie chroni.",
+     "Połącz wszystkie wpisy w jeden rekord TXT, np. <code>v=spf1 mx include:a.example include:b.example -all</code>, "
+     "a pozostałe rekordy „v=spf1” usuń."),
+    (r"^Poczta: SPF przepuszcza każdego",
+     "„+all” oznacza, że każdy serwer na świecie może legalnie wysyłać pocztę z Twojej domeny – SPF działa "
+     "na korzyść atakującego, bo podszyte wiadomości przechodzą weryfikację.",
+     "Zamień końcówkę na <code>-all</code> (albo <code>~all</code> na czas przejściowy) i wpisz przed nią tylko "
+     "swoje serwery i usługi wysyłające pocztę."),
+    (r"^Poczta: SPF nie blokuje obcych",
+     "Przy „?all” lub bez „all” SPF nie mówi odbiorcy nic o obcych serwerach, więc wiadomości podszywające się "
+     "pod domenę nie są przez SPF ani odrzucane, ani oznaczane.",
+     "Zakończ rekord na <code>-all</code> (zalecane, razem z DMARC) albo przynajmniej <code>~all</code>."),
+    (r"^Poczta: SPF przekracza limit",
+     "Sprawdzenie SPF może wymagać najwyżej 10 zapytań DNS (RFC 7208). Po przekroczeniu odbiorcy zwracają błąd "
+     "i SPF przestaje działać – często zdarza się po dopisaniu kolejnych usług (CRM, newsletter, helpdesk).",
+     "Usuń nieużywane <code>include:</code>, zamień <code>a</code>/<code>mx</code> na konkretne "
+     "<code>ip4:</code>/<code>ip6:</code>, usuń <code>ptr</code>. Usługi wysyłające masowo przenieś na subdomenę "
+     "z własnym SPF (np. news.firma.pl)."),
+    (r"^Poczta: brak rekordu DMARC",
+     "DMARC mówi odbiorcom, co zrobić z wiadomością, która udaje Twoją domenę (nie przechodzi SPF/DKIM), "
+     "i wysyła Ci raporty o takich próbach. Bez DMARC podszyte wiadomości trafiają do skrzynek. Google i Yahoo "
+     "wymagają DMARC od nadawców wysyłających dużo poczty.",
+     "Dodaj rekord TXT <code>_dmarc.DOMENA</code>, na start np. <code>v=DMARC1; p=none; rua=mailto:dmarc@DOMENA</code>, "
+     "przejrzyj raporty przez kilka tygodni, potem zaostrz do <code>p=quarantine</code> i <code>p=reject</code>."),
+    (r"^Poczta: kilka rekordów DMARC",
+     "Przy kilku rekordach DMARC odbiorcy ignorują DMARC całkowicie (RFC 7489).",
+     "Zostaw jeden rekord TXT pod <code>_dmarc.DOMENA</code> zaczynający się od <code>v=DMARC1</code>."),
+    (r"^Poczta: błędny rekord DMARC",
+     "Rekord DMARC bez poprawnej polityki (p=none, quarantine lub reject) jest przez odbiorców odrzucany – "
+     "tak, jakby go nie było.",
+     "Popraw rekord, np. <code>v=DMARC1; p=quarantine; rua=mailto:dmarc@DOMENA</code>. Znacznik "
+     "<code>v=DMARC1</code> musi być pierwszy, a <code>p=</code> zaraz po nim."),
+    (r"^Poczta: DMARC tylko monitoruje",
+     "Polityka „none” to tryb obserwacji: dostajesz raporty, ale wiadomości podszywające się pod domenę są "
+     "dostarczane normalnie. To dobry etap przejściowy, nie stan docelowy.",
+     "Gdy raporty (rua) pokazują, że Twoja poczta przechodzi SPF/DKIM, zmień na <code>p=quarantine</code>, "
+     "a potem <code>p=reject</code>."),
+    (r"^Poczta: DMARC obejmuje tylko część",
+     "Znacznik pct ogranicza politykę do części wiadomości – reszta podszytej poczty jest dostarczana.",
+     "Po okresie przejściowym usuń <code>pct=</code> (domyślnie 100) albo ustaw <code>pct=100</code>."),
+    (r"^Poczta: DMARC nie chroni subdomen",
+     "„sp=none” wyłącza ochronę dla subdomen – atakujący może wysyłać pocztę np. z faktury.DOMENA, "
+     "mimo że domena główna jest chroniona.",
+     "Usuń <code>sp=none</code> (subdomeny dziedziczą politykę <code>p=</code>) albo ustaw "
+     "<code>sp=quarantine</code>/<code>sp=reject</code>."),
+    (r"^Poczta: słaby klucz DKIM",
+     "DKIM podpisuje wysyłane wiadomości. Krótki klucz RSA można złamać i podrabiać podpisy Twojej domeny; "
+     "część odbiorców odrzuca już klucze krótsze niż 1024 bity.",
+     "Wygeneruj nowy klucz 2048-bitowy pod nowym selektorem (w panelu usługi pocztowej albo np. "
+     "<code>opendkim-genkey -b 2048 -s s2025 -d DOMENA</code>), opublikuj go w DNS, przełącz podpisywanie, "
+     "a stary rekord zostaw z pustym <code>p=</code> (unieważnienie)."),
+    (r"^Poczta: nie znaleziono klucza DKIM",
+     "To nie jest błąd – tylko informacja. Selektor DKIM jest częścią nazwy rekordu i zna go tylko nadawca, "
+     "więc z zewnątrz da się sprawdzić jedynie typowe nazwy.",
+     "Otwórz źródło wiadomości wysłanej z domeny i znajdź nagłówek <code>DKIM-Signature</code> – wartość "
+     "<code>s=</code> to selektor. Dopisz go w ustawieniach skanu (pole DKIM), żeby kolejne skany sprawdzały klucz. "
+     "Brak nagłówka oznacza, że poczta nie jest podpisywana – włącz DKIM w usłudze pocztowej."),
+    (r"^Poczta: DKIM – nie da się",
+     "Strefa DNS odpowiada kluczem DKIM na każdą nazwę (rekord wieloznaczny *), więc prób typowych selektorów "
+     "nie da się ocenić.",
+     "Sprawdź selektor z nagłówka <code>DKIM-Signature: s=</code> wysłanej wiadomości i rozważ usunięcie "
+     "rekordu wieloznacznego pod <code>_domainkey</code>."),
+    (r"^Poczta: rekordy SPF, DMARC i DKIM domeny",
+     "Podsumowanie rekordów poczty opublikowanych w DNS – punkt odniesienia do porównań kolejnych skanów.",
+     "Nic do zrobienia, jeśli powyżej nie ma osobnych znalezisk dla tej domeny."),
+    (r"^Poczta: serwer jest otwartym przekaźnikiem",
+     "Serwer przyjmuje pocztę od obcych nadawców do obcych adresatów. Spamerzy znajdują takie serwery w kilka "
+     "godzin i wysyłają przez nie tysiące wiadomości – adres trafia na czarne listy, a Twoja zwykła poczta "
+     "przestaje dochodzić.",
+     "Ogranicz przekazywanie do zalogowanych użytkowników i własnych sieci. Postfix: "
+     "<code>smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination</code> "
+     "i wąskie <code>mynetworks</code>. Exchange: łącznik odbioru bez „Anonymous” z prawem relay (lub ograniczony "
+     "do adresów drukarek). Po zmianie sprawdź poleceniem z sekcji „Sprawdź sam” – oczekiwany kod 554/550 przy RCPT."),
+    (r"^DNS: serwer udostępnia całą strefę",
+     "Transfer strefy (AXFR) oddaje każdemu pełną listę rekordów domeny: wszystkie nazwy hostów, także testowe, "
+     "wewnętrzne i zapomniane. To gotowa mapa celów dla atakującego.",
+     "Zezwól na transfer tylko serwerom zapasowym. BIND: <code>allow-transfer { IP_SERWERA_ZAPASOWEGO; };</code> "
+     "(albo <code>none;</code>). Windows DNS: właściwości strefy → Transfery stref → tylko wymienione serwery. "
+     "U dostawcy DNS wyłącz AXFR w panelu."),
+    (r"^DNS: otwarty resolver",
+     "Serwer DNS rozwiązuje nazwy dla każdego z internetu. Takie serwery są masowo wykorzystywane do ataków DDoS "
+     "(małe zapytanie, duża odpowiedź na sfałszowany adres ofiary) i są narażone na zatruwanie pamięci podręcznej.",
+     "Wyłącz rekursję na serwerze autorytatywnym albo ogranicz ją do swoich sieci. BIND: "
+     "<code>recursion no;</code> lub <code>allow-recursion { 127.0.0.1; 192.168.0.0/16; };</code>. Unbound: "
+     "<code>access-control</code> tylko dla sieci wewnętrznych. Windows DNS: wyłącz rekursję lub zablokuj "
+     "port 53 z internetu na zaporze."),
     (r"^Przestarzała biblioteka JS",
      "Strona ładuje bibliotekę JavaScript w wersji, która ma publicznie znane podatności (najczęściej XSS albo "
      "prototype pollution). Atakujący zna wersję, bo plik jest dostępny dla każdego, i może wykorzystać gotowy exploit.",
@@ -502,6 +596,11 @@ def evidence_html(f, hosts):
         return ""
     parts = []
     for e in evs:
+        if "status" not in e:              # DNS/SMTP evidence: label (query) + server answer, no link
+            parts.append(f"<div class='evl'>{NT(E(e['url']))}</div>"
+                         + (f"<pre>{E(e['snippet']) if e['snippet'].startswith('(') else NT(E(e['snippet']))}</pre>"
+                            if e.get("snippet") else ""))       # "(…)" = our own note, translated
+            continue
         parts.append(f"<div class='evl'><a href='{E(e['url'])}' rel='noopener noreferrer'>{NT(E(e['url']))}</a> → "
                      f"HTTP {e['status']}, {E(e.get('ctype') or '-')}, {e.get('size', 0)} B</div>"
                      + (f"<pre>{ev_snippet(E(e['snippet']))}</pre>" if e.get("snippet") else ""))
@@ -546,15 +645,16 @@ def build_html(findings, hosts, meta, extra_html=""):
         sub.append("kontekst: jak w internecie (wyższe wagi za ekspozycję)")
 
     n_kinds = sum(1 for g in groups if SEV_RANK[g["sev"]] <= 3)
+    scanned = (f"Przeskanowano {pl(len(hosts), 'aktywny host', 'aktywne hosty', 'aktywnych hostów')}" if hosts else
+               "Sprawdzono pocztę i DNS domen (bez skanu portów)")
     if problems:
-        summary = (f"Przeskanowano {pl(len(hosts), 'aktywny host', 'aktywne hosty', 'aktywnych hostów')}. "
+        summary = (f"{scanned}. "
                    f"Problemy dotyczą {pl(affected, 'hosta', 'hostów', 'hostów')}"
                    + (f", z czego {urgent} wymaga pilnej reakcji" if urgent else "")
                    + f". Łącznie {pl(n_kinds, 'rodzaj problemu', 'rodzaje problemów', 'rodzajów problemów')}"
                    + (f" oraz {pl(n_info, 'informacja', 'informacje', 'informacji')}." if n_info else "."))
     else:
-        summary = (f"Przeskanowano {pl(len(hosts), 'aktywny host', 'aktywne hosty', 'aktywnych hostów')}; "
-                   "nie znaleziono problemów."
+        summary = (f"{scanned}; nie znaleziono problemów."
                    + (f" Poniżej: {pl(n_info, 'informacja', 'informacje', 'informacji')}." if n_info else ""))
     if meta.get("compared_to"):
         n_new = sum(1 for f in findings if f.get("new"))

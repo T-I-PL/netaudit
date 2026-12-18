@@ -110,6 +110,7 @@ from netaudit_core import (SCAN_DIR, RAW_DIR,  # noqa: E402
                            fmt_duration, load_profiles, save_profiles, profile_params, build_host_index,
                            is_v6, trend_rows, report_meta)
 import netaudit_core as core  # noqa: E402
+import netaudit_maildns as md  # noqa: E402
 CAPS = "cap_net_raw,cap_net_admin,cap_net_bind_service+eip"
 
 SEV_COLOR = {"KRYTYCZNE": "#8e24aa", "WYSOKIE": "#d32f2f", "ŚREDNIE": "#e08600",
@@ -404,6 +405,7 @@ class MainWindow(Gtk.ApplicationWindow):
         box.pack_start(dbrow, False, False, 0)
 
         box.pack_start(self.build_web_section(), False, False, 0)
+        box.pack_start(self.build_mail_section(), False, False, 0)
 
         self.privbar = Gtk.InfoBar(message_type=Gtk.MessageType.WARNING)
         pl = Gtk.Label(xalign=0, wrap=True, max_width_chars=34)
@@ -515,6 +517,43 @@ class MainWindow(Gtk.ApplicationWindow):
         self.web_exp = exp
         return exp
 
+    def build_mail_section(self):
+        exp = Gtk.Expander()
+        lbl = Gtk.Label()
+        lbl.set_markup("<b>Poczta i DNS domeny</b>")
+        exp.set_label_widget(lbl)
+        mb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=8, margin_start=4)
+        self.k_mail = Gtk.CheckButton(label="Sprawdzaj pocztę i DNS domeny")
+        self.k_mail.set_tooltip_text(
+            "Na poziomie domeny: rekordy SPF, DMARC i DKIM (próba typowych selektorów), transfer strefy (AXFR) "
+            "z serwerów nazw i to, czy serwery nazw działają jako otwarty resolver. Kilkadziesiąt zapytań DNS, "
+            "bez skanowania portów. Pole „Cele” można zostawić puste – wtedy sprawdzana jest tylko domena.")
+        self.k_mail.connect("toggled", lambda *_: self.update_form_sensitivity())
+        mb.pack_start(self.k_mail, False, False, 0)
+        g = Gtk.Grid(column_spacing=8, row_spacing=6, margin_start=26)
+        self.e_mail_domains = Gtk.Entry(placeholder_text="np. firma.pl, firma.com")
+        self.e_mail_domains.set_tooltip_text("Domeny do sprawdzenia, oddzielone spacją lub przecinkiem. Puste = nazwy "
+                                             "domen wpisane w polu „Cele”.")
+        self.e_mail_domains.set_hexpand(True)
+        self.e_dkim = Gtk.Entry(placeholder_text="dodatkowe selektory, np. s2024, mailo")
+        self.e_dkim.set_tooltip_text("Selektor DKIM zna tylko nadawca – odczytasz go z nagłówka "
+                                     "„DKIM-Signature: … s=…” wysłanej wiadomości. Typowe selektory są sprawdzane zawsze.")
+        g.attach(Gtk.Label(label="Domeny", xalign=1), 0, 0, 1, 1)
+        g.attach(self.e_mail_domains, 1, 0, 1, 1)
+        g.attach(Gtk.Label(label="DKIM", xalign=1), 0, 1, 1, 1)
+        g.attach(self.e_dkim, 1, 1, 1, 1)
+        mb.pack_start(g, False, False, 0)
+        self.k_mail_relay = Gtk.CheckButton(label="Test open relay (rozmowa z serwerem poczty)", margin_start=26)
+        self.k_mail_relay.set_tooltip_text(
+            "Łączy się z każdym serwerem MX domeny na porcie 25 i pyta, czy przyjmie wiadomość od obcego nadawcy "
+            "do obcego adresata (example.com). Rozmowa jest przerywana przed wysłaniem treści – żadna wiadomość nie "
+            "wychodzi. To lekki test aktywny: uruchamiaj go tylko dla swoich serwerów. Wielu dostawców internetu "
+            "blokuje wychodzący port 25 – wtedy wynik będzie „nieosiągalny”.")
+        mb.pack_start(self.k_mail_relay, False, False, 0)
+        exp.add(mb)
+        self.mail_exp = exp
+        return exp
+
     def load_form(self, s):
         self.e_name.set_text(s.get("name", ""))
         self.e_targets.set_text(" ".join(s.get("targets", [])))
@@ -544,6 +583,11 @@ class MainWindow(Gtk.ApplicationWindow):
         if any(s.get(k) for k in ("http", "wp", "ipv6")) or s.get("tls", "none") != "none" \
                 or s.get("nuclei", "off") != "off":
             self.web_exp.set_expanded(True)
+        self.k_mail.set_active(s.get("mail", False))
+        self.e_mail_domains.set_text(", ".join(s.get("mail_domains", [])))
+        self.e_dkim.set_text(", ".join(s.get("dkim_selectors", [])))
+        self.k_mail_relay.set_active(s.get("mail_relay", False))
+        self.mail_exp.set_expanded(bool(s.get("mail")))
         self.e_dns.set_text(s.get("dns_server", ""))
         self.s_cvss.set_value(s.get("min_cvss", 7.0))
 
@@ -553,8 +597,10 @@ class MainWindow(Gtk.ApplicationWindow):
                   self.c_stmo, self.profiles, self.b_pdel, self.b_fav):
             w.set_sensitive(not running)
         for w in (self.c_context, self.k_ipv6, self.c_tls, self.k_http, self.k_wp, self.c_nuclei, self.k_fp,
-                  self.k_shodan, self.k_exp, self.k_redact):
+                  self.k_shodan, self.k_exp, self.k_redact, self.k_mail):
             w.set_sensitive(not running)
+        for w in (self.e_mail_domains, self.e_dkim, self.k_mail_relay):
+            w.set_sensitive(self.k_mail.get_active() and not running)
         nuc = self.c_nuclei.get_active_id() or "off"
         self.c_nsev.set_sensitive(nuc != "off" and not running)
         self.k_nlogin.set_sensitive(nuc != "off" and not running)
@@ -863,6 +909,13 @@ class MainWindow(Gtk.ApplicationWindow):
                 put("\n")
             for e in f.get("evidence") or []:
                 put(T("Dowód") + ": ", "b")
+                if "status" not in e:          # DNS/SMTP evidence: query + server answer (never translated)
+                    put(f"{e['url']}\n")
+                    if e.get("snippet"):
+                        sn = e["snippet"]
+                        put((T(sn) if sn.startswith("(") else sn) + "\n", "mono")
+                    put("\n")
+                    continue
                 put(f"{e['url']} → HTTP {e['status']}, {e.get('ctype') or '-'}, {e.get('size', 0)} B\n")
                 if e.get("snippet"):
                     put(T(rep_.ev_snippet(e["snippet"])) + "\n", "mono")
@@ -905,7 +958,19 @@ class MainWindow(Gtk.ApplicationWindow):
     def collect_params(self):
         targets = [t for t in re.split(r"[\s,;]+", self.e_targets.get_text().strip()) if t]
         exclude = [t for t in re.split(r"[\s,;]+", self.e_exclude.get_text().strip()) if t]
-        if not targets:
+        mail = self.k_mail.get_active()
+        mail_domains, bad = md.parse_domains(self.e_mail_domains.get_text())
+        if mail and not md.HAVE_DNS:
+            raise ValueError("Moduł poczty i DNS wymaga biblioteki dnspython. Zainstaluj ją poleceniem:\n\n"
+                             "sudo apt install python3-dnspython\n\nalbo uruchom ponownie install.sh.")
+        if mail and bad:
+            raise ValueError(f"Niepoprawna domena: „{bad[0]}”. Wpisz nazwę domeny, np. firma.pl.")
+        dkim = [x for x in re.split(r"[\s,;]+", self.e_dkim.get_text().strip()) if x]
+        if mail and any(not md.SELECTOR_RX.match(x) for x in dkim):
+            raise ValueError("Selektor DKIM może zawierać tylko litery, cyfry, kropki, myślniki i podkreślenia.")
+        if mail and not (mail_domains or md.domains_from_targets(targets)):
+            raise ValueError("Moduł poczty i DNS: wpisz domenę (np. firma.pl) w polu „Domeny” albo w polu „Cele”.")
+        if not targets and not (mail and mail_domains):
             raise ValueError("Podaj co najmniej jeden adres, zakres lub podsieć do przeskanowania.")
         if len(targets) > 64:
             raise ValueError("Za dużo celów naraz (maksymalnie 64 pozycje).")
@@ -949,7 +1014,9 @@ class MainWindow(Gtk.ApplicationWindow):
                 "ports": ports, "custom_ports": custom, "extra_ports": extra if ports in ("100", "1000") else "", "timing": self.c_timing.get_active_id() or "4",
                 "os": self.k_os.get_active(), "udp": self.k_udp.get_active(),
                 "cve_source": cve_source, "cve": cve_source == "local", "vulners": cve_source == "vulners",
-                "min_cvss": self.s_cvss.get_value()}
+                "min_cvss": self.s_cvss.get_value(),
+                "mail": mail, "mail_domains": mail_domains, "dkim_selectors": dkim,
+                "mail_relay": mail and self.k_mail_relay.get_active()}
 
     def on_start(self):
         if self.job:
@@ -1622,6 +1689,8 @@ class MainWindow(Gtk.ApplicationWindow):
             extra.append("nuclei (" + ("szybki" if pp["nuclei"] == "quick" else "pełny") + ")")
         if pp.get("ipv6"):
             extra.append("IPv6")
+        if pp.get("mail"):
+            extra.append("poczta i DNS" + (" z testem open relay" if pp.get("mail_relay") else ""))
         if extra:
             sub += "\nTesty dodatkowe: " + ", ".join(extra) + "."
         if pp.get("exposure", False) and not pp.get("redact", True):

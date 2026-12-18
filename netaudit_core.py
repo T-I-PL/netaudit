@@ -29,6 +29,7 @@ import netaudit_cvedb as cdb  # noqa: E402
 import netaudit_external as ext  # noqa: E402
 import netaudit_fingerprint as fp  # noqa: E402
 import netaudit_exposure as exq  # noqa: E402
+import netaudit_maildns as md  # noqa: E402
 
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "netaudit")
 SCAN_DIR = os.path.join(DATA_DIR, "scans")
@@ -166,7 +167,7 @@ PROFILES = os.path.join(DATA_DIR, "profiles.json")
 PROFILE_KEYS = ("exposure", "name", "targets", "exclude", "ports", "custom_ports", "extra_ports", "timing", "os", "udp",
                 "fingerprint", "cve_source", "cve", "vulners", "min_cvss", "dns", "dns_server", "discovery",
                 "public", "context", "ipv6", "shodan", "tls", "http", "wp", "nuclei", "nuclei_sev", "nuclei_login",
-                "script_timeout")
+                "script_timeout", "redact", "mail", "mail_domains", "mail_relay", "dkim_selectors")
 
 
 def load_profiles():
@@ -181,6 +182,18 @@ def save_profiles(profiles):
     os.makedirs(DATA_DIR, exist_ok=True)
     with open(PROFILES, "w", encoding="utf-8") as fh:
         json.dump(profiles, fh, ensure_ascii=False, indent=1)
+
+
+def mail_domains(p):
+    """Domains for the mail/DNS module: the explicit list, or names among the scan targets."""
+    if not p.get("mail"):
+        return []
+    return list(p.get("mail_domains") or []) or md.domains_from_targets(p.get("targets") or [])
+
+
+def target_key(p):
+    """Key of "the same scan" for comparisons and history (mail/DNS domains count as targets)."""
+    return " ".join(sorted(list(p.get("targets") or []) + ["mail:" + d for d in mail_domains(p)]))
 
 
 def profile_params(params):
@@ -432,6 +445,8 @@ class ScanJob(threading.Thread):
     def run(self):
         started = dt.datetime.now()
         p = self.p
+        mail_only = not p["targets"] and bool(mail_domains(p))
+        ctx = p.get("context", "auto")
         try:
             phases = self.build_phases()
             for i, (label, cmd, _) in enumerate(phases, 1):
@@ -444,7 +459,7 @@ class ScanJob(threading.Thread):
             for _, _, xml in phases:
                 if os.path.exists(xml):
                     na.parse_nmap_xml(xml, hosts)
-            if not hosts:
+            if not hosts and not mail_only:
                 hint = ("Żaden host nie odpowiedział na wykrywanie (ping, porty 80/443). Jeśli wiesz, że host działa – "
                         "zwłaszcza przy skanie z internetu – ustaw w polu „Hosty” opcję „Zawsze skanuj (pomiń ping, -Pn)”.") \
                     if not self.pn else \
@@ -460,7 +475,7 @@ class ScanJob(threading.Thread):
                     self._log("Bez otwartych portów (wszystkie filtrowane lub zamknięte): " + ", ".join(empty))
                     for ip in empty:
                         del hosts[ip]
-                if not hosts:
+                if not hosts and not mail_only:
                     hint = ("Na żadnym z celów nie znaleziono otwartych portów w sprawdzanym zakresie. Jeśli host ma "
                             "otwarte porty spoza listy, wybierz „Wszystkie porty” albo wpisz je ręcznie.")
                     self._fail(hint)
@@ -510,6 +525,8 @@ class ScanJob(threading.Thread):
                 self._exec(f"Testy dodatkowe {i} z {len(extra_jobs)}: {label}", cmd)
                 extra += parse()
 
+            mailf = self._mail_dns(hosts, ctx) if p.get("mail") else []
+
             self._ui(self.on_progress, "Analiza wyników…", None)
             db, db_date = None, None
             use_local = p.get("cve_source", "local" if p.get("cve") else "none") == "local"
@@ -528,7 +545,6 @@ class ScanJob(threading.Thread):
             libmarks = [f for f in exposure if f.get("title") == "__jslib__"]
             exposure = [f for f in exposure if f.get("title") != "__jslib__"]
             try:
-                ctx = p.get("context", "auto")
                 for ip, h in hosts.items():
                     findings += na.analyze(h, p["min_cvss"], db if use_local else None,
                                            context=ctx, public=p.get("public", True))
@@ -554,7 +570,7 @@ class ScanJob(threading.Thread):
             finally:
                 if db:
                     db.close()
-            findings += extra + exposure
+            findings += extra + exposure + mailf
             if ctx == "lan":
                 na.soften_lan(findings)
             findings.sort(key=lambda f: (na.SEV_RANK[f["sev"]], ipkey(f["ip"]), str(f["port"])))
@@ -564,7 +580,7 @@ class ScanJob(threading.Thread):
                 "date": started.strftime("%Y-%m-%d %H:%M"),
                 "started": started.isoformat(timespec="seconds"),
                 "duration": (finished - started).total_seconds(),
-                "targets": p["targets"], "target_key": " ".join(sorted(p["targets"])),
+                "targets": p["targets"] or ["mail:" + d for d in mail_domains(p)], "target_key": target_key(p),
                 "params": p, "privileged": self.priv, "cve_db_date": db_date, "app_version": na.VERSION,
                 "profile_id": p.get("profile_id"), "category": p.get("category", ""),
                 "hosts": sorted((host_to_json(h) for h in hosts.values()), key=lambda h: ipkey(h["ip"])),
@@ -580,6 +596,31 @@ class ScanJob(threading.Thread):
             self._fail(f"Nie znaleziono programu: {e.filename}")
         except Exception as e:  # noqa: BLE001
             self._fail(f"Nieoczekiwany błąd: {e}")
+
+    def _mail_dns(self, hosts, ctx):
+        """Mail/DNS module: SPF, DMARC, DKIM, AXFR, open resolver and (optionally) open relay per domain."""
+        p = self.p
+        domains = mail_domains(p)
+        if not domains:
+            self._log("Poczta i DNS: brak domen do sprawdzenia – wpisz domenę w ustawieniach modułu.")
+            return []
+        self._ui(self.on_progress, "Poczta i DNS: " + ", ".join(domains), None)
+        self._log("Poczta i DNS (SPF, DMARC, DKIM, AXFR, otwarty resolver"
+                  + (", open relay" if p.get("mail_relay") else "") + "): " + ", ".join(domains))
+        t0 = time.time()
+        servers = None
+        if p.get("dns") == "server" and p.get("dns_server"):
+            servers = [x for x in p["dns_server"].split(",") if x]
+        dns_hosts = [(ip, h.get("hostname") or "") for ip, h in hosts.items()
+                     if any(pt["port"] == 53 for pt in h.get("ports", []))]
+        out = md.check_domains(domains, servers=servers, relay=p.get("mail_relay", False),
+                               extra_selectors=p.get("dkim_selectors") or [],
+                               exposed=lambda ip: na.host_exposed(ip, ctx, p.get("public", True)),
+                               cancelled=lambda: self.cancelled, log=self._log, dns_hosts=dns_hosts)
+        self._log(f"Czas etapu: {fmt_duration(time.time() - t0)}")
+        if self.cancelled:
+            raise JobCancelled()
+        return out
 
     def cancel(self):
         self.cancelled = True

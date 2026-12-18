@@ -31,6 +31,7 @@ python3 -c "import gi; gi.require_version('Gtk','3.0')" 2>/dev/null || missing+=
 command -v setcap >/dev/null || missing+=(libcap2-bin)
 command -v unzip >/dev/null || missing+=(unzip)
 command -v curl >/dev/null || missing+=(curl)
+python3 -c "import dns.resolver" 2>/dev/null || missing+=(python3-dnspython)   # moduł poczta/DNS · mail/DNS module
 if ((${#missing[@]})); then
   m "Doinstalowuję: ${missing[*]}" "Installing: ${missing[*]}"
   sudo apt-get install -y "${missing[@]}"

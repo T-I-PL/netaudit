@@ -55,7 +55,12 @@ Opcje `scan`:
 - `--fail-on WYSOKIE`: kod wyjścia 2, gdy pojawi się nowe znalezisko o tej wadze lub wyższej;
 - `--no-wait`: nie czekaj na trwający skan;
 - `--no-redact`: nie maskuj haseł i kluczy w dowodach (raport pokazuje je jawnym tekstem i ma ostrzeżenie); to samo daje `"redact": false` w profilu;
+- `--mail DOMENA…`: moduł poczty i DNS dla podanych domen (SPF, DMARC, DKIM, AXFR, otwarty resolver); bez `--targets` sprawdzana jest tylko domena, bez skanu portów i bez nmapa;
+- `--mail-relay`: razem z `--mail` także test open relay (rozmowa SMTP z serwerami MX przerywana przed wysłaniem treści – żadna wiadomość nie wychodzi); wymaga wychodzącego portu 25;
+- `--dkim-selector SELEKTOR…`: dodatkowe selektory DKIM (z nagłówka `DKIM-Signature: s=` wysłanej wiadomości);
 - `-v`: pełny log nmapa na ekranie.
+
+W profilu te same ustawienia to: `"mail": true`, `"mail_domains": ["firma.pl"]`, `"mail_relay": false`, `"dkim_selectors": []` (domyślnie moduł i test open relay są wyłączone). Gdy `mail_domains` jest puste, sprawdzane są nazwy domen z celów.
 
 Jednocześnie działa tylko jeden skan. Skan z harmonogramu, który trafi na ręczny, czeka na jego koniec.
 

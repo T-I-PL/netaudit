@@ -55,7 +55,12 @@ Scans need root (UDP for SNMP/IPMI and OS detection), so run the commands with `
 - `--fail-on HIGH`: exit code 2 when a new finding of this severity or higher appears;
 - `--no-wait`: do not wait for a running scan;
 - `--no-redact`: do not mask passwords and keys in evidence (the report shows them in plain text and carries a warning); `"redact": false` in a profile does the same;
+- `--mail DOMAIN…`: mail and DNS module for the given domains (SPF, DMARC, DKIM, AXFR, open resolver); without `--targets` only the domain is checked – no port scan, no nmap;
+- `--mail-relay`: with `--mail`, also the open relay test (SMTP conversation with the MX servers, ended before any content is sent – no message goes out); needs outgoing port 25;
+- `--dkim-selector SELECTOR…`: additional DKIM selectors (from the `DKIM-Signature: s=` header of a sent message);
 - `-v`: full nmap log on screen.
+
+In a profile the same settings are: `"mail": true`, `"mail_domains": ["example.com"]`, `"mail_relay": false`, `"dkim_selectors": []` (the module and the open relay test are off by default). When `mail_domains` is empty, domain names among the targets are checked.
 
 Only one scan runs at a time. A scheduled scan that meets a manual one waits for it to finish.
 

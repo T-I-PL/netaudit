@@ -26,6 +26,7 @@ The UI, reports and all texts are available in **Polish and English**.
 - CVE matching against a **local** database (NVD JSON 2.0 + CISA KEV + EPSS + endoflife.date) – the scanned network is never sent to third-party services.
 - Web exposure: directory listing, exposed config files, backups, dumps, `.git`, secrets in client-side JS/HTML, outdated JS libraries.
 - TLS via nmap or [testssl.sh](https://testssl.sh/), optional [nuclei](https://github.com/projectdiscovery/nuclei).
+- Domain mail and DNS (optional module): SPF, DMARC, DKIM (common selectors), zone transfer (AXFR), open resolver and – behind a separate switch – an open relay test that stops before sending any message.
 - Severity adjusted to the scan context (`auto`, `internet`, `lan`).
 
 Every finding shows **exactly what was detected** (URL, HTTP status, type, size, a redacted response snippet),
@@ -35,6 +36,7 @@ a concrete fix and a "verify yourself" command (curl / openssl / testssl / nmap)
 
 - Linux (Linux Mint / Ubuntu / Debian), Python 3.9+, nmap 7.80+
 - Desktop edition: GTK 3 bindings (`python3-gi`, `gir1.2-gtk-3.0`) – the installer adds missing packages
+- `python3-dnspython` for the mail/DNS module – both installers add it
 - Optional: testssl.sh, nuclei
 - Root (or nmap capabilities) for OS detection and UDP scans
 
@@ -58,6 +60,7 @@ The code is currently a flat set of modules (a package refactor is planned).
 | `netaudit_cvedb.py` | Local CVE database (SQLite) |
 | `netaudit_exposure.py` | Web exposure tests, secret redaction, client-code scan, JS libraries |
 | `netaudit_fingerprint.py` | Product fingerprinting, Shodan InternetDB |
+| `netaudit_maildns.py` | Domain mail/DNS checks (SPF, DMARC, DKIM, AXFR, open resolver, open relay) via dnspython |
 | `netaudit_external.py` | testssl.sh and nuclei integration |
 | `netaudit_report.py` | HTML report, fix and verification instructions |
 | `netaudit_i18n.py`, `lang_en.json` | Translations (Polish strings are the keys) |
