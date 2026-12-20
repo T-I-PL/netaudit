@@ -8,6 +8,14 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-18
+
+**Czytelna historia wersji w oknie „O programie”.**
+
+### Naprawiono
+
+- Okno „O programie” pokazywało historię wersji jako surowy Markdown (znaki `#`, `**`, odnośniki w nawiasach, wstęp pliku z opisem formatu). Teraz wersje są nagłówkami, sekcje („Dodano”, „Naprawiono”…) podtytułami, a zmiany listą punktowaną z pogrubieniami i fragmentami poleceń czcionką o stałej szerokości. Wstęp pliku i pusta sekcja „Unreleased” są pomijane. Bez nowych zależności.
+
 ## [0.22.0] - 2026-12-18
 
 **Nowy moduł: poczta i DNS domeny – SPF, DMARC, DKIM, transfer strefy, otwarty resolver i test open relay.**

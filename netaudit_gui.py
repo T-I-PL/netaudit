@@ -22,6 +22,7 @@ from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 APP_DIR = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, APP_DIR)
 import netaudit as na  # noqa: E402
+import netaudit_changelog as clog  # noqa: E402
 import netaudit_cvedb as cdb  # noqa: E402
 import netaudit_external as ext  # noqa: E402
 import netaudit_i18n as i18n  # noqa: E402
@@ -1892,7 +1893,7 @@ class MainWindow(Gtk.ApplicationWindow):
             if not os.path.exists(os.path.join(APP_DIR, fn)):
                 fn = "CHANGELOG.md"
             with open(os.path.join(APP_DIR, fn), encoding="utf-8") as fh:
-                tv.get_buffer().set_text(fh.read())
+                fill_changelog(tv.get_buffer(), fh.read())
         except OSError:
             tv.get_buffer().set_text("Brak pliku CHANGELOG.md.")
         sw = Gtk.ScrolledWindow(margin=12)
@@ -1907,6 +1908,33 @@ class MainWindow(Gtk.ApplicationWindow):
                               buttons=Gtk.ButtonsType.CLOSE, text=text)
         d.run()
         d.destroy()
+
+
+def fill_changelog(buf, text):
+    """Insert CHANGELOG.md into a TextBuffer as formatted text instead of raw Markdown."""
+    tags = {
+        "version": buf.create_tag(None, weight=Pango.Weight.BOLD, scale=1.35,
+                                  pixels_above_lines=18, pixels_below_lines=4),
+        "heading": buf.create_tag(None, weight=Pango.Weight.BOLD, scale=1.1,
+                                  pixels_above_lines=10, pixels_below_lines=2),
+        "para": buf.create_tag(None, pixels_above_lines=4),
+    }
+    first = True
+    for kind, level, markup in clog.parse(text):
+        if kind == "bullet":
+            tag = tags.get(("bullet", level))
+            if tag is None:
+                tag = tags[("bullet", level)] = buf.create_tag(
+                    None, left_margin=12 + 20 * (level + 1), indent=-14, pixels_above_lines=2)
+            markup = ("•  " if level == 0 else "◦  ") + markup
+        else:
+            tag = tags[kind]
+        if not first:
+            buf.insert(buf.get_end_iter(), "\n")
+        start = buf.get_end_iter().get_offset()
+        buf.insert_markup(buf.get_end_iter(), markup, -1)
+        buf.apply_tag(tag, buf.get_iter_at_offset(start), buf.get_end_iter())
+        first = False
 
 
 class App(Gtk.Application):

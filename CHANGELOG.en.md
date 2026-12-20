@@ -8,6 +8,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-18
+
+**Readable version history in the “About” window.**
+
+### Fixed
+
+- The “About” window showed the version history as raw Markdown (`#`, `**`, links in brackets, the file intro describing the format). Versions are now headings, sections (“Added”, “Fixed”…) subheadings, and changes a bulleted list with bold text and commands in a monospace font. The file intro and an empty “Unreleased” section are skipped. No new dependencies.
+
 ## [0.22.0] - 2026-12-18
 
 **New module: domain mail and DNS – SPF, DMARC, DKIM, zone transfer, open resolver and an open relay test.**
