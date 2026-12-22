@@ -2,6 +2,10 @@
 """
 Logo NetAudit i znak T&I jako SVG w kodzie: raport HTML osadza je w pliku, a GUI rysuje je w kolorach motywu.
 Bez zależności i bez plików graficznych do odszukania po instalacji.
+
+Nazwy i logo NetAudit oraz T&I nie są objęte licencją MIT; w publikowanej zmienionej wersji zastąp je własnymi
+(TRADEMARKS.md). The NetAudit and T&I names and logos are not covered by the MIT licence, see TRADEMARKS.md.
+Copyright (c) 2026 T&I Bartłomiej Nitka. All rights reserved.
 """
 
 DARK = {"bg": "#0b0e12", "fg": "#e6e8eb", "accent": "#4ade80"}

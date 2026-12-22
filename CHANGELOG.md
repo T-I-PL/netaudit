@@ -8,6 +8,15 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-22
+
+**Zasady używania nazw i logo.** Działanie programu bez zmian.
+
+### Dodano
+
+- `TRADEMARKS.md`: kod zostaje na licencji MIT, ale nazwy i logo NetAudit oraz T&I nie są nią objęte. Plik opisuje, co wolno bez pytania i co zmienić przed opublikowaniem własnej wersji. Jest też w paczce instalacyjnej.
+- `SECURITY.md` (prywatne zgłaszanie luk) i `CONTRIBUTING.md` (zasady zgłaszania błędów i zmian).
+
 ## [0.23.0] - 2026-12-22
 
 **Logo NetAudit w aplikacji, raporcie HTML i README.**

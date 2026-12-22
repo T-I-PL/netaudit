@@ -101,4 +101,7 @@ out. To attach the package to an older release, run the workflow by hand with th
 ## Author and license
 
 Author: Bartłomiej Nitka. Copyright © 2026 T&I Bartłomiej Nitka.
-Released under the [MIT](LICENSE) licence.
+The code is released under the [MIT](LICENSE) licence. The NetAudit and T&I names and logos are **not** covered by it:
+published modified versions need their own name and logo, see [TRADEMARKS.md](TRADEMARKS.md).
+
+Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Reporting vulnerabilities: [SECURITY.md](SECURITY.md).

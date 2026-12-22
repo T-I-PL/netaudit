@@ -41,6 +41,10 @@ def test_everything_the_installers_copy_is_included():
         assert wanted <= chosen, f"{script} needs {sorted(wanted - chosen)}"
 
 
+def test_licence_and_logo_rules_are_included():
+    assert {"LICENSE", "TRADEMARKS.md"} <= set(bp.select_files(_tracked()))
+
+
 def test_zip_layout(tmp_path):
     zip_path = bp.build(ROOT, str(tmp_path))
     with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as f:
