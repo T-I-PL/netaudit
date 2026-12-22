@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/netaudit-logo-dark.svg">
+  <img src="docs/assets/netaudit-logo-light.svg" alt="NetAudit" height="96">
+</picture>
+
 # NetAudit
 
 A local network and server security scanner built on top of [nmap](https://nmap.org/).
@@ -63,6 +68,7 @@ The code is currently a flat set of modules (a package refactor is planned).
 | `netaudit_maildns.py` | Domain mail/DNS checks (SPF, DMARC, DKIM, AXFR, open resolver, open relay) via dnspython |
 | `netaudit_external.py` | testssl.sh and nuclei integration |
 | `netaudit_report.py` | HTML report, fix and verification instructions |
+| `netaudit_brand.py` | Logo as inline SVG (HTML report, GUI); files for the READMEs and the app icon are in `docs/assets/` |
 | `netaudit_i18n.py`, `lang_en.json` | Translations (Polish strings are the keys) |
 
 Run the checks locally:

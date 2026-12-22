@@ -8,6 +8,17 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-22
+
+**Logo NetAudit w aplikacji, raporcie HTML i README.**
+
+### Dodano
+
+- Logo w aplikacji: ikona okna i skrótu w menu, ekran startowy zakładki „Skanowanie” i okno „O programie”. Kolory dopasowują się do jasnego lub ciemnego motywu.
+- Logo w nagłówku raportu HTML (także raportu hosta). Jest osadzone w pliku, więc raport nadal działa offline i bez zewnętrznych zasobów.
+- Dyskretny podpis „powered by T&I” w stopce raportu i na dole okna aplikacji.
+- Logo w README, w wersji na jasny i ciemny motyw.
+
 ## [0.22.1] - 2026-12-18
 
 **Czytelna historia wersji w oknie „O programie”.**

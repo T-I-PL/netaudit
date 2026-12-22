@@ -8,6 +8,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-22
+
+**NetAudit logo in the app, the HTML report and the README.**
+
+### Added
+
+- Logo in the app: window and menu shortcut icon, the start screen of the “Scan” tab and the “About” window. Colours follow the light or dark theme.
+- Logo in the header of the HTML report (including the host report). It is embedded in the file, so the report still works offline with no external resources.
+- A discreet “powered by T&I” line in the report footer and at the bottom of the app window.
+- Logo in the README, with light and dark theme versions.
+
 ## [0.22.1] - 2026-12-18
 
 **Readable version history in the “About” window.**

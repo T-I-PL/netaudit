@@ -48,7 +48,8 @@ else
 fi
 
 mkdir -p "$DEST" "$(dirname "$DESKTOP")"
-cp "$SRC"/netaudit*.py "$SRC/lang_en.json" "$SRC/VERSION" "$SRC/CHANGELOG.md" "$SRC/CHANGELOG.en.md" "$DEST/"
+cp "$SRC"/netaudit*.py "$SRC/lang_en.json" "$SRC/VERSION" "$SRC/CHANGELOG.md" "$SRC/CHANGELOG.en.md" \
+   "$SRC/docs/assets/netaudit-icon.svg" "$DEST/"
 chmod +x "$DEST/netaudit_gui.py"
 
 cat > "$DESKTOP" <<DESK
@@ -60,7 +61,7 @@ GenericName[pl]=Skaner bezpieczeństwa sieci
 Comment=Finds vulnerable and outdated devices on the local network and on your servers
 Comment[pl]=Wyszukuje podatne i przestarzałe urządzenia w sieci lokalnej i na Twoich serwerach
 Exec=/usr/bin/python3 $DEST/netaudit_gui.py
-Icon=security-high
+Icon=$DEST/netaudit-icon.svg
 Terminal=false
 Categories=Network;System;Security;
 Keywords=nmap;scanner;vulnerability;network;audit;
