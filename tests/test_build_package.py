@@ -45,6 +45,12 @@ def test_licence_and_logo_rules_are_included():
     assert {"LICENSE", "TRADEMARKS.md"} <= set(bp.select_files(_tracked()))
 
 
+def test_desktop_installer_copies_the_licence_shown_in_the_app():
+    with open(os.path.join(ROOT, "install.sh"), encoding="utf-8") as f:
+        text = f.read()
+    assert '"$SRC/LICENSE"' in text and '"$SRC/TRADEMARKS.md"' in text
+
+
 def test_zip_layout(tmp_path):
     zip_path = bp.build(ROOT, str(tmp_path))
     with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as f:

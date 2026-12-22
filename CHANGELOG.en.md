@@ -8,6 +8,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-22
+
+**Licence in the “About” window.**
+
+### Added
+
+- The “About” window shows the copyright holder and the licence (MIT), with a link to the project repository. The “Licence” button opens the full licence text with a note that the NetAudit and T&I names and logos are not covered by it.
+- `install.sh` also copies the `LICENSE` and `TRADEMARKS.md` files to the application folder.
+
 ## [0.23.1] - 2026-12-22
 
 **Rules for using the names and logos.** The program works as before.

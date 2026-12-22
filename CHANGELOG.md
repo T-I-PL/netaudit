@@ -8,6 +8,15 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-22
+
+**Licencja w oknie „O programie”.**
+
+### Dodano
+
+- Okno „O programie” pokazuje właściciela praw i licencję (MIT) oraz odnośnik do repozytorium projektu. Przycisk „Licencja” otwiera pełny tekst licencji z informacją, że nazwy i logo NetAudit oraz T&I nie są nią objęte.
+- `install.sh` kopiuje do folderu aplikacji także pliki `LICENSE` i `TRADEMARKS.md`.
+
 ## [0.23.1] - 2026-12-22
 
 **Zasady używania nazw i logo.** Działanie programu bez zmian.
