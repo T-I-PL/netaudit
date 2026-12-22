@@ -107,6 +107,7 @@ def translate_tree(w):
 _install_gtk_translation()
 
 APP_ID = "pl.netaudit.App"
+REPO_URL = "https://github.com/T-I-PL/netaudit"
 from netaudit_core import (SCAN_DIR, RAW_DIR,  # noqa: E402
                            nmap_path, nmap_privileged, ipkey, list_scans,
                            delete_scan, load_settings, save_settings, hosts_pl, num,
@@ -1950,6 +1951,15 @@ class MainWindow(Gtk.ApplicationWindow):
                         "<span foreground='#888'>Skaner bezpieczeństwa sieci lokalnej i serwerów</span>")
         head.set_justify(Gtk.Justification.CENTER)
         box.pack_start(head, False, False, 0)
+        box.pack_start(Gtk.Label(label="© T&I Bartłomiej Nitka · licencja MIT"), False, False, 0)
+        row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        lic = Gtk.Button(label="Licencja")
+        lic.connect("clicked", lambda *_: self.show_license(d))
+        row.pack_start(lic, False, False, 0)
+        link = Gtk.Label()
+        link.set_markup(f"<a href='{REPO_URL}'>{REPO_URL.removeprefix('https://')}</a>")
+        row.pack_start(link, False, False, 0)
+        box.pack_start(row, False, False, 0)
         tv = Gtk.TextView(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD,
                           left_margin=12, right_margin=12, top_margin=8)
         try:
@@ -1960,6 +1970,34 @@ class MainWindow(Gtk.ApplicationWindow):
                 fill_changelog(tv.get_buffer(), fh.read())
         except OSError:
             tv.get_buffer().set_text("Brak pliku CHANGELOG.md.")
+        sw = Gtk.ScrolledWindow(margin=12)
+        sw.add(tv)
+        box.pack_start(sw, True, True, 0)
+        d.show_all()
+        d.run()
+        d.destroy()
+
+    def show_license(self, parent):
+        """Pełny tekst licencji MIT (plik LICENSE) i informacja o nazwach i logo."""
+        d = Gtk.Dialog(title="Licencja", transient_for=parent, modal=True)
+        d.add_button("Zamknij", Gtk.ResponseType.CLOSE)
+        d.set_default_size(680, 520)
+        box = d.get_content_area()
+        box.set_spacing(8)
+        note = Gtk.Label(label="Nazwy i logo NetAudit oraz T&I nie są objęte licencją MIT.",
+                         wrap=True, xalign=0, margin_top=12, margin_start=12, margin_end=12)
+        box.pack_start(note, False, False, 0)
+        rules = Gtk.Label(xalign=0, margin_start=12, margin_end=12)
+        rules.set_markup(f"<a href='{REPO_URL}/blob/main/TRADEMARKS.md'>Zasady używania nazw i logo</a>")
+        box.pack_start(rules, False, False, 0)
+        tv = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD,
+                          left_margin=12, right_margin=12, top_margin=8, bottom_margin=8)
+        buf = tv.get_buffer()
+        try:
+            with open(os.path.join(APP_DIR, "LICENSE"), encoding="utf-8") as fh:
+                buf.insert(buf.get_end_iter(), fh.read())   # insert() omija T(): tekst prawny bez zmian
+        except OSError:
+            buf.set_text("Brak pliku LICENSE.")
         sw = Gtk.ScrolledWindow(margin=12)
         sw.add(tv)
         box.pack_start(sw, True, True, 0)

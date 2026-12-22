@@ -49,6 +49,7 @@ fi
 
 mkdir -p "$DEST" "$(dirname "$DESKTOP")"
 cp "$SRC"/netaudit*.py "$SRC/lang_en.json" "$SRC/VERSION" "$SRC/CHANGELOG.md" "$SRC/CHANGELOG.en.md" \
+   "$SRC/LICENSE" "$SRC/TRADEMARKS.md" \
    "$SRC/docs/assets/netaudit-icon.svg" "$DEST/"
 chmod +x "$DEST/netaudit_gui.py"
 
