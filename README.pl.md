@@ -101,4 +101,7 @@ zostają poza paczką. Żeby dołączyć paczkę do starszego wydania, uruchom w
 ## Autor i licencja
 
 Autor: Bartłomiej Nitka. Prawa autorskie © 2026 T&I Bartłomiej Nitka.
-Udostępnione na licencji [MIT](LICENSE).
+Kod jest udostępniony na licencji [MIT](LICENSE). Nazwy i logo NetAudit oraz T&I **nie** są nią objęte:
+publikowane zmienione wersje muszą mieć własną nazwę i logo, zob. [TRADEMARKS.md](TRADEMARKS.md).
+
+Współpraca: [CONTRIBUTING.md](CONTRIBUTING.md). Zgłaszanie luk: [SECURITY.md](SECURITY.md).

@@ -26,6 +26,9 @@ PACKAGE_FILES = [
     "install-server.sh",     # server installer
     "VERSION",
     "LICENSE",
+    "TRADEMARKS.md",         # names and logos are not under MIT
+    "CONTRIBUTING.md",       # linked from the READMEs
+    "SECURITY.md",
     "README.md",
     "README.pl.md",
     "CHANGELOG.md",

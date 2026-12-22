@@ -8,6 +8,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-22
+
+**Rules for using the names and logos.** The program works as before.
+
+### Added
+
+- `TRADEMARKS.md`: the code stays under the MIT licence, but the NetAudit and T&I names and logos are not covered by it. The file says what is allowed without asking and what to change before publishing your own version. It is also in the installation package.
+- `SECURITY.md` (private vulnerability reporting) and `CONTRIBUTING.md` (how to report bugs and submit changes).
+
 ## [0.23.0] - 2026-12-22
 
 **NetAudit logo in the app, the HTML report and the README.**
