@@ -35,7 +35,7 @@ def test_everything_the_installers_copy_is_included():
     for script in ("install.sh", "install-server.sh"):
         with open(os.path.join(ROOT, script), encoding="utf-8") as f:
             text = f.read()
-        names = set(re.findall(r"\b([\w.-]+\.(?:py|json|md)|VERSION)\b", text))
+        names = set(re.findall(r"\b([\w.-]+\.(?:py|json|md|svg)|VERSION)\b", text))
         names = {n for n in names if not n.startswith("$")}
         wanted = {n for n in names if n.startswith(("netaudit", "lang_", "CHANGELOG", "README_SERVER")) or n == "VERSION"}
         assert wanted <= chosen, f"{script} needs {sorted(wanted - chosen)}"

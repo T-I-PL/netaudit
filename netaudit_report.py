@@ -8,10 +8,13 @@ Plik jest samowystarczalny: działa offline, bez zewnętrznych zasobów, nadaje 
 import html
 import re
 
+import netaudit_brand as brand
 from netaudit import SEV, SEV_RANK
 from netaudit_i18n import NT, T, T_html
 
 E = html.escape
+LOGO_ATTRS = "class='logo' role='img' aria-label='NetAudit'"
+TI_ATTRS = "role='img' aria-label='T&amp;I'"
 LABEL = {"KRYTYCZNE": "Krytyczne", "WYSOKIE": "Wysokie", "ŚREDNIE": "Średnie", "NISKIE": "Niskie", "INFO": "Info"}
 WEIGHT = {"KRYTYCZNE": 10, "WYSOKIE": 5, "ŚREDNIE": 2, "NISKIE": 1, "INFO": 0}
 
@@ -764,8 +767,9 @@ def build_html(findings, hosts, meta, extra_html=""):
     return (f"<!doctype html><html lang='pl'><head><meta charset='utf-8'>"
             f"<meta name='viewport' content='width=device-width, initial-scale=1'>"
             f"<title>Raport bezpieczeństwa – {NT(E(name))}</title><style>{CSS}</style></head><body><main>"
-            f"<header><p class='brand'>NetAudit · raport bezpieczeństwa sieci</p><h1>{NT(E(name))}</h1>"
-            f"<p class='mut'>{E('   '.join(sub))}</p></header>{unmasked}"
+            f"<header>{brand.mark_svg(accent='var(--acc)', attrs=LOGO_ATTRS)}<div>"
+            f"<p class='brand'>NetAudit · raport bezpieczeństwa sieci</p><h1>{NT(E(name))}</h1>"
+            f"<p class='mut'>{E('   '.join(sub))}</p></div></header>{unmasked}"
             f"<section class='verdict {vclass}'><div class='vt'><h2>{verdict}</h2><p>{verdict_sub}</p>"
             f"<p class='sum'>{summary}</p></div>"
             f"<div class='dist'><div class='bar'>{bar or '<i class=vok style=flex:1></i>'}</div>"
@@ -783,7 +787,8 @@ def build_html(findings, hosts, meta, extra_html=""):
             f"systemu operacyjnego. Dystrybucje Linuksa często łatają stare wersje bez zmiany numeru (backport), "
             f"a rozpoznanie systemu jest przybliżone – znaleziska warto potwierdzić przed zgłoszeniem. "
             f"Skan nie loguje się do hostów, więc nie widzi brakujących aktualizacji systemu.</p>"
-            f"<p>NetAudit {E(str(meta.get('app_version') or '–'))}</p></footer>"
+            f"<p>NetAudit {E(str(meta.get('app_version') or '–'))}"
+            f"<span class='powered'>powered by {brand.ti_svg(attrs=TI_ATTRS)}</span></p></footer>"
             f"</main><script>{JS}</script></body></html>")
 
 
@@ -845,16 +850,18 @@ def write_html(path, findings, hosts, meta):
 
 CSS = """
 :root{--bg:#f6f6f3;--paper:#fff;--ink:#1d2430;--mut:#646b76;--line:#e1e0da;--soft:#f0efea;
---v0:#7b1fa2;--v1:#c62828;--v2:#c97400;--v3:#1d7a93;--v4:#7a7f87;--ok:#2e7d32;color-scheme:light}
+--v0:#7b1fa2;--v1:#c62828;--v2:#c97400;--v3:#1d7a93;--v4:#7a7f87;--ok:#2e7d32;--acc:#15803d;color-scheme:light}
 @media (prefers-color-scheme:dark){:root{--bg:#141619;--paper:#1c1f24;--ink:#e6e7ea;--mut:#9aa0a9;
---line:#2d3138;--soft:#23272d;--v0:#c27bdc;--v1:#ef6b6b;--v2:#eea43d;--v3:#58b6cf;--v4:#8a9099;--ok:#6cc070;color-scheme:dark}}
+--line:#2d3138;--soft:#23272d;--v0:#c27bdc;--v1:#ef6b6b;--v2:#eea43d;--v3:#58b6cf;--v4:#8a9099;--ok:#6cc070;--acc:#4ade80;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Ubuntu,Cantarell,sans-serif}
 main{max-width:1120px;margin:0 auto;padding:36px 24px 60px}
 .mut{color:var(--mut)}.small{font-size:13px}
 .ip{font-family:ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace;font-size:13.5px;white-space:nowrap}
 .brand{margin:0 0 6px;color:var(--mut);font-size:13px}
-h1{margin:0 0 4px;font-size:30px;line-height:1.15;letter-spacing:-.01em}
+header{display:flex;gap:18px;align-items:flex-start}header>div{min-width:0}
+.logo{flex:none;width:56px;height:56px;margin-top:3px}
+h1{margin:0 0 4px;overflow-wrap:anywhere;font-size:30px;line-height:1.15;letter-spacing:-.01em}
 header .mut{margin:0;font-size:14px;white-space:pre-wrap}
 h2{font-size:20px;margin:0 0 6px}h3{font-size:15px;margin:0 0 8px}
 section{margin-top:40px}
@@ -945,6 +952,7 @@ tbody tr:last-child td{border-bottom:0}
 .cols>div{background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:16px}
 .empty{padding:16px;background:var(--paper);border-radius:9px;border:1px solid var(--line)}
 footer{margin-top:48px;font-size:13px;border-top:1px solid var(--line);padding-top:14px}
+.powered{float:right;font-size:11px;opacity:.6}.powered svg{height:15px;width:auto;margin-left:3px;vertical-align:-4px}
 [hidden]{display:none!important}
 @media (max-width:760px){.verdict,.advice,.cols{grid-template-columns:1fr}
 .hhead{display:none}.host summary{grid-template-columns:1fr auto;}.host .os,.host .risk{display:none}

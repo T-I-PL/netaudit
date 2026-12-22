@@ -16,12 +16,14 @@ import threading
 import uuid
 
 import gi
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 
 APP_DIR = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, APP_DIR)
 import netaudit as na  # noqa: E402
+import netaudit_brand as brand  # noqa: E402
 import netaudit_changelog as clog  # noqa: E402
 import netaudit_cvedb as cdb  # noqa: E402
 import netaudit_external as ext  # noqa: E402
@@ -154,13 +156,60 @@ def _plain(htm):
 
 
 # ---------------------------------------------------------------------------
+# Logo
+# ---------------------------------------------------------------------------
+def svg_pixbuf(svg, height):
+    """SVG jako GdkPixbuf o podanej wysokości; None, gdy w systemie brak obsługi SVG (librsvg)."""
+    stream = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(svg.encode("utf-8")))
+    try:
+        return GdkPixbuf.Pixbuf.new_from_stream_at_scale(stream, -1, height, True, None)
+    except GLib.Error:
+        return None
+
+
+def logo_image(make_svg, height, **props):
+    """Gtk.Image z logo w kolorze tekstu motywu, przerysowywany po zmianie motywu lub skali ekranu.
+
+    make_svg(fg, accent) zwraca SVG. Bez obsługi SVG obrazek pozostaje pusty.
+    """
+    img = Gtk.Image(**props)
+    drawn = []
+
+    def draw(*_):
+        c = img.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        light_text = 0.299 * c.red + 0.587 * c.green + 0.114 * c.blue > 0.5
+        fg = "#%02x%02x%02x" % tuple(round(v * 255) for v in (c.red, c.green, c.blue))
+        key = (fg, img.get_scale_factor())
+        if drawn == [key]:
+            return
+        drawn[:] = [key]
+        svg = make_svg(fg, (brand.DARK if light_text else brand.LIGHT)["accent"])
+        pix = svg_pixbuf(svg, height * key[1])
+        try:
+            img.set_from_surface(Gdk.cairo_surface_create_from_pixbuf(pix, key[1], None) if pix else None)
+        except (TypeError, NotImplementedError, ImportError):   # brak python3-gi-cairo
+            img.set_from_pixbuf(svg_pixbuf(svg, height))
+    img.connect("style-updated", draw)
+    img.connect("notify::scale-factor", draw)
+    draw()
+    return img
+
+
+def set_app_icon():
+    icons = [p for p in (svg_pixbuf(brand.icon_svg(), s) for s in (16, 24, 32, 48, 64, 128)) if p]
+    if icons:
+        Gtk.Window.set_default_icon_list(icons)
+    else:
+        Gtk.Window.set_default_icon_name("security-high")
+
+
+# ---------------------------------------------------------------------------
 # Okno główne
 # ---------------------------------------------------------------------------
 class MainWindow(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="NetAudit")
         self.set_default_size(1320, 820)
-        self.set_icon_name("security-high")
         self.job = None
         self.scan = None
         self.current_profile = None
@@ -213,7 +262,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self.pages.connect("notify::visible-child-name", self.on_page_changed)
         sw_ = Gtk.StackSwitcher(stack=self.pages)
         hb.set_custom_title(sw_)
-        self.add(self.pages)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        root.pack_start(self.pages, True, True, 0)
+        root.pack_end(self.build_powered_by(), False, False, 0)
+        self.add(root)
 
         self.cvedb_info = None
         self.load_form(load_settings())
@@ -227,6 +279,14 @@ class MainWindow(Gtk.ApplicationWindow):
         self.res_stack.set_visible_child_name("empty")
         self.scan_stack.set_visible_child_name("idle")
         self.refresh_profiles()
+
+    def build_powered_by(self):
+        box = Gtk.Box(spacing=5, halign=Gtk.Align.END, margin_end=10, margin_top=2, margin_bottom=3, opacity=0.45)
+        label = Gtk.Label()
+        label.set_markup("<span size='x-small'>powered by</span>")
+        box.pack_start(label, False, False, 0)
+        box.pack_start(logo_image(lambda fg, _accent: brand.ti_svg(fg), 15, tooltip_text="T&I"), False, False, 0)
+        return box
 
     # ---------------- panel boczny ----------------
     def build_sidebar(self):
@@ -659,7 +719,10 @@ class MainWindow(Gtk.ApplicationWindow):
         idle.set_markup("<big>Wybierz profil albo wypełnij formularz i rozpocznij skan</big>\n\n"
                         "<span foreground='#888'>Skan działa w tle – w tym czasie możesz przeglądać wyniki "
                         "i hosty w pozostałych zakładkach.</span>")
-        self.scan_stack.add_named(idle, "idle")
+        idle_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=28, valign=Gtk.Align.CENTER)
+        idle_box.pack_start(logo_image(brand.logo_svg, 72), False, False, 0)
+        idle_box.pack_start(idle, False, False, 0)
+        self.scan_stack.add_named(idle_box, "idle")
         empty = Gtk.Label(justify=Gtk.Justification.CENTER)
         empty.set_markup("<big>Wybierz skan z historii po lewej</big>")
         self.res_stack.add_named(empty, "empty")
@@ -1881,6 +1944,7 @@ class MainWindow(Gtk.ApplicationWindow):
         d.set_default_size(620, 520)
         box = d.get_content_area()
         box.set_spacing(8)
+        box.pack_start(logo_image(brand.mark_svg, 72, margin_top=16), False, False, 0)
         head = Gtk.Label(margin=12)
         head.set_markup(f"<span size='x-large' weight='bold'>NetAudit {html.escape(na.VERSION)}</span>\n"
                         "<span foreground='#888'>Skaner bezpieczeństwa sieci lokalnej i serwerów</span>")
@@ -1951,6 +2015,7 @@ class App(Gtk.Application):
                 d.run()
                 d.destroy()
                 return
+            set_app_icon()
             win = MainWindow(self)
         win.present()
 
