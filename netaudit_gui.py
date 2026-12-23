@@ -115,10 +115,13 @@ from netaudit_core import (SCAN_DIR, RAW_DIR,  # noqa: E402
                            is_v6, trend_rows, report_meta)
 import netaudit_core as core  # noqa: E402
 import netaudit_maildns as md  # noqa: E402
+import netaudit_subdomains as sd  # noqa: E402
 CAPS = "cap_net_raw,cap_net_admin,cap_net_bind_service+eip"
 
 SEV_COLOR = {"KRYTYCZNE": "#8e24aa", "WYSOKIE": "#d32f2f", "ŚREDNIE": "#e08600",
              "NISKIE": "#1e88a8", "INFO": "#808080"}
+OWNER_COLOR = {"own": "#2e9d57", "check": "#e08600", "foreign": "#808080", "dangling": "#d32f2f", "gone": "#808080",
+               "error": "#d32f2f"}
 TARGET_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-:/]*$")
 PORTS_RX = re.compile(r"^[0-9TU:,\-]+$")
 DNS_RX = re.compile(r"^[0-9A-Fa-f:.]+(,[0-9A-Fa-f:.]+)*$")
@@ -258,6 +261,7 @@ class MainWindow(Gtk.ApplicationWindow):
         scan_page.pack1(self.build_sidebar(), resize=False, shrink=False)
         scan_page.pack2(self.scan_stack, resize=True, shrink=False)
         self.pages.add_titled(scan_page, "scan", T("Skanowanie"))
+        self.pages.add_titled(self.build_domains_page(), "domains", T("Domeny"))
         self.pages.add_titled(self.build_results_page(), "results", T("Wyniki"))
         self.pages.add_titled(self.build_hosts_page(), "hosts", T("Hosty"))
         self.pages.connect("notify::visible-child-name", self.on_page_changed)
@@ -1295,6 +1299,245 @@ class MainWindow(Gtk.ApplicationWindow):
         self.get_application().send_notification("scan", n)
 
     # ---------------- historia i wyniki ----------------
+    # ---------------- domeny: szukanie subdomen ----------------
+    def build_domains_page(self):
+        self.d_job = None                    # threading.Event that stops the running search
+        self.connect("destroy", lambda *_: self.d_job.set() if self.d_job else None)
+        self.d_file = None                   # (file name, text) loaded by the user
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=16)
+
+        top = Gtk.Box(spacing=8)
+        top.pack_start(Gtk.Label(label="Domena"), False, False, 0)
+        self.d_domain = Gtk.Entry(placeholder_text="np. example.com", width_chars=28)
+        self.d_domain.connect("activate", lambda *_: self.on_domain_search() if not self.d_job else None)
+        top.pack_start(self.d_domain, False, False, 0)
+        self.d_start = Gtk.Button(label="Szukaj subdomen")
+        self.d_start.get_style_context().add_class("suggested-action")
+        self.d_start.connect("clicked", self.on_domain_search)
+        top.pack_start(self.d_start, False, False, 0)
+        self.d_load = Gtk.Button(label="Wczytaj listę lub plik strefy…")
+        self.d_load.set_tooltip_text("Plik strefy z serwera DNS (format BIND) albo zwykła lista nazw, po jednej w wierszu. "
+                                     "To najpełniejsze źródło, jeśli sam zarządzasz DNS domeny.")
+        self.d_load.connect("clicked", self.on_domain_file)
+        top.pack_start(self.d_load, False, False, 0)
+        self.d_unload = Gtk.Button.new_from_icon_name("edit-clear-symbolic", Gtk.IconSize.BUTTON)
+        self.d_unload.set_tooltip_text("Nie używaj wczytanego pliku")
+        self.d_unload.connect("clicked", lambda *_: self.set_domain_file(None))
+        self.d_unload.set_no_show_all(True)
+        top.pack_start(self.d_unload, False, False, 0)
+        box.pack_start(top, False, False, 0)
+
+        src = Gtk.Box(spacing=18)
+        self.d_src = {}
+        for key, label, on, tip in [
+                ("dict", "Typowe nazwy w DNS", True,
+                 f"Sprawdza w DNS {len(sd.NAMES)} popularnych nazw (www, mail, vpn…). Nietypowych nie znajdzie."),
+                ("axfr", "Transfer strefy (AXFR)", True,
+                 "Prosi serwery nazw domeny o całą strefę. Udaje się tylko wtedy, gdy są źle ustawione."),
+                ("scans", "Certyfikaty z poprzednich skanów", True,
+                 "Nazwy z certyfikatów i hostów w zapisanych skanach. Tylko pliki na tym komputerze."),
+                ("ct", "Logi certyfikatów crt.sh (wysyła nazwę domeny na zewnątrz)", False,
+                 "Publiczny rejestr wystawionych certyfikatów. Serwis crt.sh zobaczy nazwę domeny i Twój adres IP.")]:
+            k = Gtk.CheckButton(label=label, active=on)
+            k.set_tooltip_text(tip)
+            self.d_src[key] = k
+            src.pack_start(k, False, False, 0)
+        box.pack_start(src, False, False, 0)
+
+        own = Gtk.Box(spacing=8)
+        own.pack_start(Gtk.Label(label="Moje adresy"), False, False, 0)
+        self.d_own = Gtk.Entry(placeholder_text="np. 203.0.113.0/28, 198.51.100.7", width_chars=36)
+        self.d_own.set_text(", ".join(load_settings().get("own_addresses", [])))
+        self.d_own.set_tooltip_text("Publiczne adresy IP i podsieci Twoich serwerów, także wynajętych w chmurze. "
+                                    "Program je zapamięta.")
+        own.pack_start(self.d_own, False, False, 0)
+        note = Gtk.Label(xalign=0)
+        note.set_markup("<small>Tylko nazwy na tych adresach zaznaczają się same. Reszta wymaga Twojej decyzji.</small>")
+        note.get_style_context().add_class("dim-label")
+        own.pack_start(note, False, False, 0)
+        box.pack_start(own, False, False, 0)
+        box.pack_start(Gtk.Separator(), False, False, 0)
+
+        self.d_sum = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        self.d_sum.set_text("Wpisz domenę i kliknij „Szukaj subdomen”. Szukanie niczego nie skanuje.")
+        box.pack_start(self.d_sum, False, False, 0)
+        self.d_bar = Gtk.ProgressBar()
+        self.d_bar.set_no_show_all(True)
+        box.pack_start(self.d_bar, False, False, 0)
+
+        # selected, can be selected, name, addresses, status text, colour, sources, note, status key, tooltip
+        self.d_store = Gtk.ListStore(bool, bool, str, str, str, str, str, str, str, str)
+        view = Gtk.TreeView(model=self.d_store)
+        view.set_search_column(2)
+        r = Gtk.CellRendererToggle()
+        r.connect("toggled", self.on_domain_toggle)
+        view.append_column(Gtk.TreeViewColumn("Skanuj", r, active=0, activatable=1, sensitive=1))
+        for title, idx, width in [("Nazwa", 2, 230), ("Adres IP", 3, 150), ("Czyj", 4, 130), ("Skąd wiemy", 6, 210),
+                                  ("Uwagi", 7, 260)]:
+            r = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END if idx != 4 else Pango.EllipsizeMode.NONE)
+            c = Gtk.TreeViewColumn(title, r, text=idx)
+            if idx == 4:
+                r.set_property("weight", 700)
+                c.add_attribute(r, "foreground", 5)
+            c.set_resizable(True)
+            c.set_min_width(width)
+            c.set_sort_column_id(idx)
+            c.set_expand(idx == 7)
+            view.append_column(c)
+        view.set_tooltip_column(9)
+        fr = Gtk.Frame()
+        fr.add(self.scrolled(view))
+        box.pack_start(fr, True, True, 0)
+
+        self.d_warn = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        self.d_warn.set_no_show_all(True)
+        box.pack_start(self.d_warn, False, False, 0)
+        bottom = Gtk.Box(spacing=10)
+        self.d_sel = Gtk.Label(xalign=0)
+        bottom.pack_start(self.d_sel, True, True, 0)
+        self.d_move = Gtk.Button(label="Przenieś do skanu", sensitive=False)
+        self.d_move.get_style_context().add_class("suggested-action")
+        self.d_move.set_tooltip_text("Wpisuje zaznaczone nazwy w pole „Cele” w zakładce „Skanowanie”. "
+                                     "Skan uruchamiasz tam sam.")
+        self.d_move.connect("clicked", self.on_domain_move)
+        bottom.pack_start(self.d_move, False, False, 0)
+        box.pack_start(bottom, False, False, 0)
+        return box
+
+    def set_domain_file(self, data):
+        self.d_file = data
+        self.d_load.set_label(f"Plik: {NT(data[0])}" if data else "Wczytaj listę lub plik strefy…")
+        self.d_unload.set_visible(bool(data))
+
+    def on_domain_file(self, *_):
+        d = Gtk.FileChooserDialog(title="Wczytaj listę lub plik strefy…", transient_for=self,
+                                  action=Gtk.FileChooserAction.OPEN)
+        d.add_buttons("Anuluj", Gtk.ResponseType.CANCEL, "Wczytaj", Gtk.ResponseType.ACCEPT)
+        path = d.get_filename() if d.run() == Gtk.ResponseType.ACCEPT else None
+        d.destroy()
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                self.set_domain_file((os.path.basename(path), fh.read(5 * 1024 * 1024)))
+        except OSError as e:
+            self.error(f"Nie udało się odczytać pliku: {NT(str(e))}")
+
+    def on_domain_search(self, *_):
+        if self.d_job:
+            self.d_job.set()
+            self.d_start.set_sensitive(False)
+            return
+        try:
+            if not md.HAVE_DNS:
+                raise ValueError("Szukanie subdomen wymaga biblioteki dnspython. Zainstaluj ją poleceniem:\n\n"
+                                 "sudo apt install python3-dnspython\n\nalbo uruchom ponownie install.sh.")
+            ok, bad = md.parse_domains(self.d_domain.get_text())
+            if bad or len(ok) != 1:
+                raise ValueError("Wpisz jedną domenę, np. example.com.")
+            own = sd.parse_own(self.d_own.get_text())
+            imported = sd.parse_import(self.d_file[1], ok[0]) if self.d_file else []
+            if self.d_file and not imported:
+                raise ValueError(f"W pliku nie ma żadnej nazwy z domeny {NT(ok[0])}.")
+            servers = None
+            if self.c_dns.get_active_id() == "server" and DNS_RX.match(self.e_dns.get_text().replace(" ", "")):
+                servers = self.e_dns.get_text().replace(" ", "").split(",")
+        except ValueError as e:
+            self.error(str(e))
+            return
+        save_settings({"own_addresses": [str(n) for n in own]})
+        sources = [k for k, w in self.d_src.items() if w.get_active()]
+        stop = self.d_job = threading.Event()
+        self.d_store.clear()
+        self.update_domain_selection()
+        self.d_warn.hide()
+        self.d_sum.set_text(f"Szukam nazw w domenie {NT(ok[0])}…")
+        self.d_start.set_label("Zatrzymaj")
+        self.d_bar.set_fraction(0)
+        self.d_bar.show()
+
+        def work():
+            res, err = None, None
+            try:
+                res = sd.discover(ok[0], own, sources, imported, RAW_DIR, list_scans(), servers,
+                                  log=lambda m: GLib.idle_add(self.on_domain_log, m, stop),
+                                  progress=lambda f: GLib.idle_add(self.d_bar.set_fraction, f),
+                                  cancelled=stop.is_set)
+                sd.remember(core.DOMAINS, res)
+            except sd.Cancelled:
+                err = "Szukanie zostało zatrzymane."
+            except ValueError as e:
+                err = str(e)
+            except Exception as e:  # noqa: BLE001
+                err = f"Nieoczekiwany błąd: {NT(str(e))}"
+            GLib.idle_add(self.domain_done, res, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_domain_log(self, text, stop):
+        if self.d_job is stop:
+            self.d_sum.set_text(text)
+        return False
+
+    def domain_done(self, res, err):
+        self.d_job = None
+        self.d_bar.hide()
+        self.d_start.set_label("Szukaj subdomen")
+        self.d_start.set_sensitive(True)
+        self.d_sum.set_text(err or sd.summary(res["rows"]))
+        if res:
+            for r in res["rows"]:
+                note = "; ".join(x for x in (T(r["note"]), T(f"nowa od {r['first']}") if r["new"] else "") if x)
+                self.d_store.append([r["status"] == "own", bool(r["addrs"]), r["name"], ", ".join(r["addrs"]) or "–",
+                                     T(sd.STATUS[r["status"]]), OWNER_COLOR[r["status"]],
+                                     ", ".join(T(sd.SOURCES[s]) for s in r["sources"]), note, r["status"],
+                                     GLib.markup_escape_text(note) if note else None])
+            if res["warnings"]:
+                self.d_warn.set_text("\n".join(res["warnings"]))
+                self.d_warn.show()
+        self.update_domain_selection()
+        return False
+
+    def on_domain_toggle(self, _r, path):
+        self.d_store[path][0] = not self.d_store[path][0]
+        self.update_domain_selection()
+
+    def update_domain_selection(self):
+        rows = [r for r in self.d_store if r[0]]
+        ips = {ip for r in rows for ip in r[3].split(", ")}
+        self.d_sel.set_text(f"Zaznaczone nazwy: {len(rows)}, adresy IP: {len(ips)}" if len(self.d_store) else "")
+        self.d_move.set_sensitive(bool(rows))
+
+    def on_domain_move(self, *_):
+        rows = [r for r in self.d_store if r[0]]
+        if self.job:
+            self.error("Trwa skan. Poczekaj, aż się skończy, i spróbuj ponownie.")
+            return
+        if len(rows) > 64:
+            self.error("Za dużo celów naraz (maksymalnie 64 pozycje).")
+            return
+        others = [r[2] for r in rows if r[8] == "foreign"]
+        if others:
+            d = Gtk.MessageDialog(transient_for=self, message_type=Gtk.MessageType.WARNING,
+                                  buttons=Gtk.ButtonsType.NONE, text="Skanować cudze serwery?")
+            d.format_secondary_text("Te nazwy prowadzą do serwerów innych firm: " + NT(", ".join(others[:10]))
+                                    + ("…" if len(others) > 10 else "") + ".\n\n"
+                                    "Skanuj je tylko wtedy, gdy masz na to zgodę właściciela serwera.")
+            d.add_buttons("Anuluj", 0, "Pomiń je", 1, "Mam zgodę, przenieś wszystkie", 2)
+            d.set_default_response(1)
+            resp = d.run()
+            d.destroy()
+            if resp not in (1, 2):
+                return
+            if resp == 1:
+                rows = [r for r in rows if r[8] != "foreign"]
+        if not rows:
+            return
+        self.current_profile = None          # new targets – not a run of the profile loaded before
+        self.profiles.unselect_all()
+        self.e_name.set_text(self.d_domain.get_text().strip())
+        self.e_targets.set_text(" ".join(r[2] for r in rows))
+        self.pages.set_visible_child_name("scan")
+
     def build_results_page(self):
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=14)
         ht = Gtk.Label(xalign=0)

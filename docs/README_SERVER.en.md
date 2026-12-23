@@ -45,6 +45,7 @@ Scans need root (UDP for SNMP/IPMI and OS detection), so run the commands with `
 | `profile-delete NAME` | deletes a profile and its schedule |
 | `history [-p NAME]` | scan history |
 | `report ID` | recreates the report of a scan from history |
+| `subdomains DOMAIN` | list of subdomains: where they point and whose servers they are (no scanning) |
 | `update-db` | updates the local CVE / KEV / end-of-support database |
 | `schedule list` / `set NAME WHEN` / `remove NAME` | schedule (systemd) |
 | `status` | paths, tools, CVE database, schedule |
@@ -59,6 +60,13 @@ Scans need root (UDP for SNMP/IPMI and OS detection), so run the commands with `
 - `--mail-relay`: with `--mail`, also the open relay test (SMTP conversation with the MX servers, ended before any content is sent – no message goes out); needs outgoing port 25;
 - `--dkim-selector SELECTOR…`: additional DKIM selectors (from the `DKIM-Signature: s=` header of a sent message);
 - `-v`: full nmap log on screen.
+
+`subdomains` options:
+- `--own ADDRESS…`: IP addresses and networks of your servers, e.g. `203.0.113.0/28`; remembered for later runs;
+- `--import FILE`: zone file (BIND) or a plain list of names;
+- `--ct`: also ask crt.sh for issued certificates; the domain name is sent to an external service;
+- `--dns-server ADDRESS…`: DNS server instead of the system one;
+- `--json`: output as JSON.
 
 In a profile the same settings are: `"mail": true`, `"mail_domains": ["example.com"]`, `"mail_relay": false`, `"dkim_selectors": []` (the module and the open relay test are off by default). When `mail_domains` is empty, domain names among the targets are checked.
 

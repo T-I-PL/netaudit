@@ -69,7 +69,7 @@ mkdir -p "$DEST"
 rm -f "$DEST"/netaudit*.py
 for f in netaudit.py netaudit_core.py netaudit_server.py netaudit_cvedb.py netaudit_external.py \
          netaudit_fingerprint.py netaudit_exposure.py netaudit_i18n.py netaudit_report.py netaudit_brand.py \
-         netaudit_maildns.py \
+         netaudit_maildns.py netaudit_subdomains.py \
          lang_en.json VERSION CHANGELOG.md CHANGELOG.en.md; do
   [[ -e "$SRC/$f" ]] && install -m 644 "$SRC/$f" "$DEST/$f"
 done

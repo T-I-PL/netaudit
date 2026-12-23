@@ -87,6 +87,7 @@ import netaudit_cvedb as cdb  # noqa: E402
 import netaudit_external as ext  # noqa: E402
 import netaudit_i18n as i18n  # noqa: E402
 import netaudit_maildns as md  # noqa: E402
+import netaudit_subdomains as sd  # noqa: E402
 from netaudit_i18n import NT as V, T  # noqa: E402
 
 QUIET_RX = re.compile(r"^(Stats: |\S.*Timing: About |Initiating |Completed |Discovered open port |NSE: |"
@@ -420,6 +421,45 @@ def cmd_scan(a):
     return 0
 
 
+def cmd_subdomains(a):
+    """List of subdomains with their addresses and owners. Nothing is scanned."""
+    if not md.HAVE_DNS:
+        raise SystemExit("[!] " + T("Szukanie subdomen wymaga biblioteki dnspython. Instalacja: "
+                                    "apt install python3-dnspython"))
+    ok, bad = md.parse_domains(a.domain)
+    if bad or len(ok) != 1:
+        raise SystemExit("[!] " + T("Wpisz jedną domenę, np. example.com."))
+    try:
+        own = sd.parse_own(a.own if a.own is not None else core.load_settings().get("own_addresses", []))
+        imported = []
+        if a.import_file:
+            with open(a.import_file, encoding="utf-8", errors="replace") as fh:
+                imported = sd.parse_import(fh.read(), ok[0])
+            if not imported:
+                raise ValueError(f"W pliku nie ma żadnej nazwy z domeny {V(ok[0])}.")
+        if a.own is not None:
+            core.save_settings({"own_addresses": [str(n) for n in own]})
+        res = sd.discover(ok[0], own, ["dict", "axfr", "scans"] + (["ct"] if a.ct else []), imported, core.RAW_DIR,
+                          core.list_scans(), a.dns_server, log=lambda m: out(f"[{stamp()}] {m}", err=True))
+    except (OSError, ValueError) as e:
+        raise SystemExit("[!] " + T(str(e)))
+    sd.remember(core.DOMAINS, res)
+    if a.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2).replace("\ue000", "").replace("\ue001", ""))
+        return 0
+    table = [(T("Nazwa"), T("Adres IP"), T("Czyj"), T("Skąd wiemy"), T("Uwagi"))]
+    for r in res["rows"]:
+        note = "; ".join(x for x in (T(r["note"]), T(f"nowa od {r['first']}") if r["new"] else "") if x)
+        table.append((r["name"], ", ".join(r["addrs"]) or "-", T(sd.STATUS[r["status"]]),
+                      ", ".join(T(sd.SOURCES[s]) for s in r["sources"]), note))
+    w = [max(len(row[i]) for row in table) for i in range(5)]
+    for row in table:
+        print("  ".join(x.ljust(w[i]) for i, x in enumerate(row)).rstrip())
+    out("")
+    out(sd.summary(res["rows"]))
+    return 0
+
+
 def cmd_profiles(a):
     profs = core.load_profiles()
     if not profs:
@@ -699,6 +739,17 @@ def main():
                    help="z --mail: dodatkowe selektory DKIM do sprawdzenia")
     s.add_argument("-v", "--verbose", action="store_true", help="pełny log nmapa na ekranie")
     s.set_defaults(fn=cmd_scan)
+
+    s = sp("subdomains", "wyszukaj subdomeny i pokaż, dokąd prowadzą (bez skanowania)")
+    s.add_argument("domain", metavar="DOMENA")
+    s.add_argument("--own", nargs="+", metavar="ADRES",
+                   help="adresy IP i podsieci Twoich serwerów (zapamiętywane na kolejne uruchomienia)")
+    s.add_argument("--import", dest="import_file", metavar="PLIK", help="plik strefy (BIND) albo lista nazw")
+    s.add_argument("--ct", action="store_true",
+                   help="zapytaj też crt.sh o certyfikaty (wysyła nazwę domeny na zewnątrz)")
+    s.add_argument("--dns-server", nargs="+", metavar="ADRES", help="serwer DNS (domyślnie systemowy)")
+    s.add_argument("--json", action="store_true", help="wynik jako JSON")
+    s.set_defaults(fn=cmd_subdomains)
 
     s = sp("profiles", "lista profili i ich harmonogramów")
     s.set_defaults(fn=cmd_profiles)
