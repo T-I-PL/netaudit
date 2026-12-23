@@ -8,6 +8,26 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-23
+
+**Nowy wygląd aplikacji i regulowane kolumny.**
+
+### Dodano
+
+- Kolumny we wszystkich tabelach można zwężać, poszerzać i przestawiać: szerokość zmienia się przeciąganiem krawędzi nagłówka, a kolejność przeciąganiem samego nagłówka. Program zapamiętuje układ każdej tabeli.
+
+### Zmieniono
+
+- Aplikacja okienkowa ma ciemny wygląd z cienkimi ramkami, taki sam niezależnie od motywu systemu. Układ zakładek, pól i przycisków jest bez zmian. Raporty HTML wyglądają jak dotąd.
+- Adresy, porty, logi i nagłówki mają czcionkę o stałej szerokości: JetBrains Mono, a jeśli nie ma jej w systemie, domyślną systemową.
+- Wagi krytyczna i wysoka są wyróżnione wypełnionym polem, średnia i niska kolorem napisu.
+- Długi tekst w kolumnie „Szczegóły” jest skracany do jednej linii, więc na ekranie mieści się więcej znalezisk. Pełna treść jest w podpowiedzi i w panelu pod tabelą.
+
+### Naprawiono
+
+- W szczegółach znaleziska przy nazwie hosta pojawiały się dwa zbędne znaki.
+- Podział między listą znalezisk a panelem szczegółów dopasowuje się do wysokości okna. Wcześniej lista zawsze zaczynała od najmniejszej wysokości.
+
 ## [0.25.0] - 2026-12-23
 
 **Wyszukiwanie subdomen.**

@@ -8,6 +8,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-23
+
+**New application look and adjustable columns.**
+
+### Added
+
+- Columns in all tables can be narrowed, widened and moved: drag the edge of a header to change the width, or the header itself to change the order. The program remembers the layout of each table.
+
+### Changed
+
+- The desktop app has a dark look with thin borders, the same regardless of the system theme. The layout of tabs, fields and buttons has not changed. HTML reports look as before.
+- Addresses, ports, logs and headings use a fixed-width font: JetBrains Mono or, if it is not installed, the system default.
+- Critical and high severities are marked with a filled field, medium and low with coloured text.
+- Long text in the “Details” column is shortened to one line, so more findings fit on the screen. The full text is in the tooltip and in the panel below the table.
+
+### Fixed
+
+- Two stray characters appeared next to the host name in the finding details.
+- The split between the list of findings and the details panel follows the window height. Previously the list always started at its smallest height.
+
 ## [0.25.0] - 2026-12-23
 
 **Subdomain search.**

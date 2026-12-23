@@ -28,6 +28,7 @@ import netaudit_changelog as clog  # noqa: E402
 import netaudit_cvedb as cdb  # noqa: E402
 import netaudit_external as ext  # noqa: E402
 import netaudit_i18n as i18n  # noqa: E402
+import netaudit_style as style  # noqa: E402
 from netaudit_i18n import NT, T  # noqa: E402
 
 
@@ -118,10 +119,7 @@ import netaudit_maildns as md  # noqa: E402
 import netaudit_subdomains as sd  # noqa: E402
 CAPS = "cap_net_raw,cap_net_admin,cap_net_bind_service+eip"
 
-SEV_COLOR = {"KRYTYCZNE": "#8e24aa", "WYSOKIE": "#d32f2f", "ŚREDNIE": "#e08600",
-             "NISKIE": "#1e88a8", "INFO": "#808080"}
-OWNER_COLOR = {"own": "#2e9d57", "check": "#e08600", "foreign": "#808080", "dangling": "#d32f2f", "gone": "#808080",
-               "error": "#d32f2f"}
+SEV_COLOR, OWNER_COLOR = style.SEV_COLOR, style.OWNER_COLOR
 TARGET_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-:/]*$")
 PORTS_RX = re.compile(r"^[0-9TU:,\-]+$")
 DNS_RX = re.compile(r"^[0-9A-Fa-f:.]+(,[0-9A-Fa-f:.]+)*$")
@@ -199,6 +197,22 @@ def logo_image(make_svg, height, **props):
     return img
 
 
+def apply_style():
+    """Jeden wygląd niezależnie od motywu systemu: ciemna Adwaita (wbudowana w GTK) i własny arkusz CSS."""
+    st = Gtk.Settings.get_default()
+    st.set_property("gtk-theme-name", "Adwaita")
+    st.set_property("gtk-application-prefer-dark-theme", True)
+    css = Gtk.CssProvider()
+    css.load_from_data(style.CSS.encode("utf-8"))
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+
+def add_class(widget, *names):
+    for n in names:
+        widget.get_style_context().add_class(n)
+    return widget
+
+
 def set_app_icon():
     icons = [p for p in (svg_pixbuf(brand.icon_svg(), s) for s in (16, 24, 32, 48, 64, 128)) if p]
     if icons:
@@ -221,6 +235,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._host_idx = None
         self.sev_filter = None
         self._guard = False
+        self.tables = {}                     # układ kolumn: nazwa tabeli -> (widok, kolumny)
+        self.columns_dirty = set()
+        self.columns_timer = 0
+        self.connect("delete-event", lambda *_: self.save_columns())
         self.privileged = nmap_privileged()
 
         hb = Gtk.HeaderBar(show_close_button=True, title=f"NetAudit {na.VERSION}",
@@ -241,6 +259,8 @@ class MainWindow(Gtk.ApplicationWindow):
         lang_btn.set_popup(menu)
         hb.pack_end(lang_btn)
         self.set_titlebar(hb)
+
+        hb.pack_start(logo_image(brand.logo_svg, 28, margin_end=8))
 
         self.job_btn = Gtk.Button(relief=Gtk.ReliefStyle.NONE)
         jb = Gtk.Box(spacing=6)
@@ -299,6 +319,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         pt = Gtk.Label(xalign=0)
         pt.set_markup("<b>Profile skanów</b>")
+        add_class(pt, "mono")
         box.pack_start(pt, False, False, 0)
         self.profiles = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.profiles.set_placeholder(Gtk.Label(label="Brak profili – wypełnij formularz i kliknij „Zapisz jako profil”",
@@ -328,6 +349,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         title = Gtk.Label(xalign=0)
         title.set_markup("<b>Nowy skan</b>")
+        add_class(title, "mono")
         box.pack_start(title, False, False, 0)
 
         g = Gtk.Grid(column_spacing=10, row_spacing=0)
@@ -450,7 +472,7 @@ class MainWindow(Gtk.ApplicationWindow):
         box.pack_start(cr, False, False, 0)
         self.l_cve_warn = Gtk.Label(xalign=0, wrap=True, max_width_chars=40, margin_start=26)
         self.l_cve_warn.set_markup(
-            "<small><span foreground='#e08600'>Nazwy i wersje wykrytego oprogramowania zostaną wysłane "
+            f"<small><span foreground='{style.AMBER}'>Nazwy i wersje wykrytego oprogramowania zostaną wysłane "
             "do vulners.com. Serwis widzi przy tym publiczny adres IP Twojego łącza.</span></small>")
         self.l_cve_warn.set_no_show_all(True)
         box.pack_start(self.l_cve_warn, False, False, 0)
@@ -506,7 +528,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         def small(text, warn=False):
             l = Gtk.Label(xalign=0, wrap=True, max_width_chars=40, margin_start=26)
-            color = "#e08600" if warn else None
+            color = style.AMBER if warn else None
             l.set_markup(f"<small>{'<span foreground=' + repr(color) + '>' if color else ''}{text}"
                          f"{'</span>' if color else ''}</small>")
             if not warn:
@@ -722,7 +744,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.res_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         idle = Gtk.Label(justify=Gtk.Justification.CENTER, wrap=True, max_width_chars=60)
         idle.set_markup("<big>Wybierz profil albo wypełnij formularz i rozpocznij skan</big>\n\n"
-                        "<span foreground='#888'>Skan działa w tle – w tym czasie możesz przeglądać wyniki "
+                        f"<span foreground='{style.MUTED}'>Skan działa w tle – w tym czasie możesz przeglądać wyniki "
                         "i hosty w pozostałych zakładkach.</span>")
         idle_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=28, valign=Gtk.Align.CENTER)
         idle_box.pack_start(logo_image(brand.logo_svg, 72), False, False, 0)
@@ -735,6 +757,7 @@ class MainWindow(Gtk.ApplicationWindow):
         # postęp
         pb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=18)
         self.l_stage = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        add_class(self.l_stage, "mono")
         self.l_elapsed = Gtk.Label(xalign=1)
         self.l_elapsed.get_style_context().add_class("dim-label")
         top = Gtk.Box(spacing=10)
@@ -745,6 +768,7 @@ class MainWindow(Gtk.ApplicationWindow):
         pb.pack_start(self.progress, False, False, 0)
         self.log = Gtk.TextView(editable=False, monospace=True, cursor_visible=False,
                                 wrap_mode=Gtk.WrapMode.CHAR, left_margin=8, top_margin=6)
+        add_class(self.log, "mono", "term")
         lsw = Gtk.ScrolledWindow()
         lsw.add(self.log)
         lf = Gtk.Frame()
@@ -769,6 +793,7 @@ class MainWindow(Gtk.ApplicationWindow):
         # wyniki
         rb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=18)
         self.l_title = Gtk.Label(xalign=0, selectable=True, ellipsize=Pango.EllipsizeMode.END)
+        add_class(self.l_title, "mono")
         self.l_sub = Gtk.Label(xalign=0, wrap=True)
         self.l_sub.get_style_context().add_class("dim-label")
         rb.pack_start(self.l_title, False, False, 0)
@@ -822,23 +847,22 @@ class MainWindow(Gtk.ApplicationWindow):
         self.f_view.set_tooltip_column(9)
         self.f_view.set_enable_search(False)
         self.add_sev_column(self.f_view)
-        for title, idx, sort, width in [("Adres", 1, 10, 120), ("Nazwa", 2, 2, 140), ("Port", 3, 3, 80),
-                                         ("", 11, 6, 50), ("Problem", 4, 4, 300)]:
+        for title, idx, sort, width in [("Adres", 1, 10, 126), ("Nazwa", 2, 2, 110), ("Port", 3, 3, 88),
+                                         ("", 11, 6, 58), ("Problem", 4, 4, 300)]:
             rnd = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
             if idx == 11:
-                rnd.set_property("foreground", "#2e7d32")
+                rnd.set_property("foreground", style.OK)
                 rnd.set_property("weight", 700)
             c = Gtk.TreeViewColumn(title, rnd, text=idx)
             c.set_sort_column_id(sort)
-            c.set_resizable(True)
-            c.set_min_width(width)
+            c.set_fixed_width(width)
             self.f_view.append_column(c)
-        rd = Gtk.CellRendererText(wrap_mode=Pango.WrapMode.WORD_CHAR, wrap_width=460)
-        rd.set_property("foreground", "#777")
+        rd = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END, foreground=style.MUTED)
         cd = Gtk.TreeViewColumn("Szczegóły", rd, text=5)
-        cd.set_resizable(True)
         cd.set_expand(True)
         self.f_view.append_column(cd)
+        self.setup_columns(self.f_view, "findings", ["sev", "ip", "host", "port", "new", "title", "detail"],
+                           mono=("ip", "host", "port"))
         self.lbl_tab_f = Gtk.Label(label="Znaleziska")
         self.nb.append_page(self.details_pane(self.f_view, self.f_store, lambda: self.scan_hosts()), self.lbl_tab_f)
 
@@ -849,16 +873,15 @@ class MainWindow(Gtk.ApplicationWindow):
                                  ("Producent (MAC)", 2, 2), ("System (zgadywany)", 3, 3)]:
             rnd = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
             c = Gtk.TreeViewColumn(title, rnd, text=idx)
-            c.set_resizable(True)
             c.set_sort_column_id(sort)
-            c.set_min_width(140)
+            c.set_fixed_width(170)
             c.set_expand(idx == 3)
             self.h_view.append_column(c)
-        rc = Gtk.CellRendererText(xalign=0.5, weight=700, foreground="white")
+        rc = Gtk.CellRendererText(xalign=0.5, weight=700, foreground=style.DEEP)
         cc = Gtk.TreeViewColumn("Problemy", rc, text=4, background=5, background_set=6, foreground_set=6)
-        cc.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
         cc.set_fixed_width(100)
         self.h_view.append_column(cc)
+        self.setup_columns(self.h_view, "hosts", ["ip", "host", "vendor", "os", "count"], mono=("ip",))
         self.lbl_tab_h = Gtk.Label(label="Hosty")
         self.nb.append_page(self.scrolled(self.h_view), self.lbl_tab_h)
 
@@ -867,16 +890,18 @@ class MainWindow(Gtk.ApplicationWindow):
         self.r_view = Gtk.TreeView(model=self.r_store)
         self.r_view.set_tooltip_column(9)
         self.add_sev_column(self.r_view)
-        for title, idx in [("Adres", 1), ("Port", 3), ("Problem", 4), ("Szczegóły", 5)]:
+        for title, idx, width in [("Adres", 1, 126), ("Port", 3, 88), ("Problem", 4, 340), ("Szczegóły", 5, 200)]:
             c = Gtk.TreeViewColumn(title, Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END), text=idx)
-            c.set_resizable(True)
-            c.set_min_width(110)
+            c.set_fixed_width(width)
+            c.set_expand(idx == 5)
             self.r_view.append_column(c)
+        self.setup_columns(self.r_view, "resolved", ["sev", "ip", "port", "title", "detail"], mono=("ip", "port"))
         self.lbl_tab_r = Gtk.Label(label="Rozwiązane")
         self.nb.append_page(self.details_pane(self.r_view, self.r_store, lambda: self.scan_hosts()), self.lbl_tab_r)
 
         self.scan_log = Gtk.TextView(editable=False, monospace=True, cursor_visible=False,
                                      wrap_mode=Gtk.WrapMode.CHAR, left_margin=8, top_margin=6)
+        add_class(self.scan_log, "mono", "term")
         self.nb.append_page(self.scrolled(self.scan_log), Gtk.Label(label="Log skanu"))
 
         # trend: kolejne skany tych samych celów; kolumny: data, nazwa, hosty, K, W, Ś, N, nowe, rozwiązane, id
@@ -891,9 +916,10 @@ class MainWindow(Gtk.ApplicationWindow):
                 r.set_property("foreground", color)
                 r.set_property("weight", 700)
             c = Gtk.TreeViewColumn(title, r, text=i)
-            c.set_resizable(True)
             c.set_expand(i == 1)
             self.t_view.append_column(c)
+        self.setup_columns(self.t_view, "trend", ["date", "scan", "hosts", "crit", "high", "medium", "low", "new",
+                                                  "resolved"], mono=("date",))
         self.t_view.connect("row-activated", lambda v, path, col: self.open_scan_id(self.t_store[path][9]))
         tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         tl = Gtk.Label(xalign=0, margin=6, wrap=True)
@@ -916,17 +942,17 @@ class MainWindow(Gtk.ApplicationWindow):
         tv = Gtk.TextView(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR,
                           left_margin=12, right_margin=12, top_margin=10, bottom_margin=10)
         buf = tv.get_buffer()
-        buf.create_tag("h", weight=700, scale=1.15)
+        buf.create_tag("h", weight=700, scale=1.1, family=style.MONO)
         buf.create_tag("b", weight=700)
-        buf.create_tag("mono", family="Monospace", paragraph_background="rgba(127,127,127,0.12)",
+        buf.create_tag("mono", family=style.MONO, paragraph_background=style.DEEP,
                        left_margin=24)
-        buf.create_tag("mut", foreground="#888")
-        buf.create_tag("kev", weight=700, foreground="#c62828")
+        buf.create_tag("mut", foreground=style.MUTED)
+        buf.create_tag("kev", weight=700, foreground=style.RED)
 
         def link_tag(cid):
             name = "cve:" + cid
             return buf.get_tag_table().lookup(name) or buf.create_tag(
-                name, foreground="#1d7a93", underline=Pango.Underline.SINGLE)
+                name, foreground=style.LINK, underline=Pango.Underline.SINGLE)
 
         def on_click(w, ev):
             if ev.button != 1 or buf.get_has_selection():
@@ -956,7 +982,7 @@ class MainWindow(Gtk.ApplicationWindow):
             f = fl[idx]
             buf.set_text("")
             put(T(f["title"]) + "\n", "h")
-            put(f"{T(f['sev'])} · {f['ip']}" + (f" ({NT(f['hostname'])})" if f.get("hostname") else "")
+            put(f"{T(f['sev'])} · {f['ip']}" + (f" ({f['hostname']})" if f.get("hostname") else "")
                 + f" · {f['port']}\n\n", "mut")
             put(T("Co dokładnie znaleziono") + "\n", "b")
             put(T(f.get("detail") or "–") + "\n\n")
@@ -1006,7 +1032,12 @@ class MainWindow(Gtk.ApplicationWindow):
         sw = self.scrolled(tv)
         sw.set_size_request(-1, 170)
         pn.pack2(sw, resize=True, shrink=False)
-        GLib.idle_add(lambda: (pn.set_position(max(200, pn.get_allocated_height() * 55 // 100)), False)[1])
+        def split(_w, alloc):
+            height = alloc.height
+            if height > 1:                          # wcześniej wysokość okna nie jest jeszcze znana
+                pn.disconnect(handler)
+                GLib.idle_add(lambda: (pn.set_position(max(200, height * 48 // 100)), False)[1])
+        handler = pn.connect("size-allocate", split)
         return pn
 
     @staticmethod
@@ -1017,11 +1048,76 @@ class MainWindow(Gtk.ApplicationWindow):
 
     @staticmethod
     def add_sev_column(view):
-        r = Gtk.CellRendererText(xalign=0.5, weight=700, foreground="white", xpad=6)
-        c = Gtk.TreeViewColumn("Waga", r, text=12, background=8)
+        def show(_col, cell, model, it, _data):
+            sev, color, name = model.get(it, 0, 8, 12)
+            # w zaznaczonym wierszu GTK nie rysuje tła komórki, więc wagę pokazuje tam kolor napisu
+            filled = sev in style.SEV_FILLED and not view.get_selection().iter_is_selected(it)
+            cell.set_property("background-set", filled)
+            if filled:
+                cell.set_property("background", color)
+                cell.set_property("foreground", style.DEEP)
+                cell.set_property("text", name)
+            else:
+                cell.set_property("foreground-set", False)
+                cell.set_property("markup", f"<span foreground='{color}'>{html.escape(name)}</span>")
+        r = Gtk.CellRendererText(xalign=0.5, weight=700, xpad=4, ellipsize=Pango.EllipsizeMode.END)
+        c = Gtk.TreeViewColumn("Waga", r)
+        c.set_cell_data_func(r, show)
         c.set_sort_column_id(7)
-        c.set_min_width(100)
+        c.set_fixed_width(104)
         view.append_column(c)
+
+    def setup_columns(self, view, table, ids, mono=()):
+        """Kolumny do zwężania, poszerzania i przestawiania; układ jest pamiętany w ustawieniach.
+
+        ids: stałe nazwy kolumn (niezależne od języka) w kolejności domyślnej.
+        """
+        cols = dict(zip(ids, view.get_columns()))
+        order, widths = style.column_layout(ids, self.saved_columns().get(table))
+        for cid, c in cols.items():
+            c.set_resizable(True)
+            c.set_reorderable(True)
+            c.set_min_width(style.MIN_WIDTH)
+            if cid in widths:
+                c.set_fixed_width(widths[cid])
+            if cid in mono:
+                c.get_cells()[0].set_property("family", style.MONO)
+            c.connect("notify::fixed-width", lambda *_: self.columns_changed(table))
+        prev = None
+        for cid in order:
+            view.move_column_after(cols[cid], prev)
+            prev = cols[cid]
+        view.connect("columns-changed", lambda *_: self.columns_changed(table))
+        self.tables[table] = (view, cols)
+
+    @staticmethod
+    def saved_columns():
+        saved = load_settings().get("columns")
+        return saved if isinstance(saved, dict) else {}
+
+    def columns_changed(self, table):
+        """Zapis z opóźnieniem: przy przeciąganiu krawędzi sygnał przychodzi przy każdym ruchu myszy."""
+        self.columns_dirty.add(table)
+        if self.columns_timer:
+            GLib.source_remove(self.columns_timer)
+        self.columns_timer = GLib.timeout_add(600, self.save_columns)
+
+    def save_columns(self):
+        if self.columns_timer:
+            GLib.source_remove(self.columns_timer)
+            self.columns_timer = 0
+        saved = self.saved_columns()
+        for table in self.columns_dirty:
+            view, cols = self.tables[table]
+            names = {c: cid for cid, c in cols.items()}
+            order = [names[c] for c in view.get_columns() if c in names]
+            if len(order) == len(cols):             # przy zamykaniu okna GTK usuwa kolumny po kolei
+                saved[table] = {"order": order, "width": {cid: c.get_fixed_width() for cid, c in cols.items()
+                                                          if c.get_fixed_width() > 0}}
+        if self.columns_dirty:
+            self.columns_dirty.clear()
+            save_settings({"columns": saved})
+        return False
 
     # ---------------- skanowanie ----------------
     def collect_params(self):
@@ -1187,9 +1283,9 @@ class MainWindow(Gtk.ApplicationWindow):
         else:
             synced = dt.datetime.fromisoformat(i["synced"])
             age = (dt.datetime.now(dt.timezone.utc) - synced).days
-            stale = " <span foreground='#e08600'>– nieaktualna</span>" if age > 14 else ""
+            stale = f" <span foreground='{style.AMBER}'>– nieaktualna</span>" if age > 14 else ""
             if not i.get("schema_ok", True):
-                stale = " <span foreground='#e08600'>– wymaga aktualizacji do nowego formatu</span>"
+                stale = f" <span foreground='{style.AMBER}'>– wymaga aktualizacji do nowego formatu</span>"
             self.l_cvedb.set_markup(f"<small>Baza: {num(i['cves'])} CVE, {num(i['kev'])} w KEV\n"
                                     f"aktualizacja {synced.astimezone():%Y-%m-%d}{stale}</small>")
             self.b_cvedb.set_label("Aktualizuj")
@@ -1372,18 +1468,18 @@ class MainWindow(Gtk.ApplicationWindow):
         r = Gtk.CellRendererToggle()
         r.connect("toggled", self.on_domain_toggle)
         view.append_column(Gtk.TreeViewColumn("Skanuj", r, active=0, activatable=1, sensitive=1))
-        for title, idx, width in [("Nazwa", 2, 230), ("Adres IP", 3, 150), ("Czyj", 4, 130), ("Skąd wiemy", 6, 210),
+        for title, idx, width in [("Nazwa", 2, 230), ("Adres IP", 3, 190), ("Czyj", 4, 130), ("Skąd wiemy", 6, 210),
                                   ("Uwagi", 7, 260)]:
-            r = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END if idx != 4 else Pango.EllipsizeMode.NONE)
+            r = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
             c = Gtk.TreeViewColumn(title, r, text=idx)
             if idx == 4:
                 r.set_property("weight", 700)
                 c.add_attribute(r, "foreground", 5)
-            c.set_resizable(True)
-            c.set_min_width(width)
+            c.set_fixed_width(width)
             c.set_sort_column_id(idx)
             c.set_expand(idx == 7)
             view.append_column(c)
+        self.setup_columns(view, "domains", ["scan", "name", "ip", "owner", "sources", "note"], mono=("name", "ip"))
         view.set_tooltip_column(9)
         fr = Gtk.Frame()
         fr.add(self.scrolled(view))
@@ -1542,6 +1638,7 @@ class MainWindow(Gtk.ApplicationWindow):
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=14)
         ht = Gtk.Label(xalign=0)
         ht.set_markup("<b>Historia skanów</b>")
+        add_class(ht, "mono")
         left.pack_start(ht, False, False, 0)
         self.h_search = Gtk.SearchEntry(placeholder_text="Szukaj nazwy lub celu…")
         self.h_search.connect("search-changed", lambda *_: self.refresh_history())
@@ -1591,7 +1688,7 @@ class MainWindow(Gtk.ApplicationWindow):
             b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=8)
             t = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
             t.set_markup(f"<b>{NT(html.escape(name))}</b>"
-                         + (f"  <small><span foreground='#888'>{NT(html.escape(cat))}</span></small>" if cat else ""))
+                         + (f"  <small><span foreground='{style.MUTED}'>{NT(html.escape(cat))}</span></small>" if cat else ""))
             m = Gtk.Label(xalign=0)
             m.set_markup(f"<small>{s_['date']}   {hosts_pl(len(s_['hosts']))}   "
                          f"{counts_markup(s_['findings'])}</small>")
@@ -1644,6 +1741,7 @@ class MainWindow(Gtk.ApplicationWindow):
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=14)
         ht = Gtk.Label(xalign=0)
         ht.set_markup("<b>Hosty ze wszystkich skanów</b>")
+        add_class(ht, "mono")
         left.pack_start(ht, False, False, 0)
         self.hs_search = Gtk.SearchEntry(placeholder_text="Szukaj adresu, nazwy, producenta…")
         self.hs_search.connect("search-changed", lambda *_: self.refresh_hosts(rebuild=False))
@@ -1662,12 +1760,13 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self.host_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         e = Gtk.Label(justify=Gtk.Justification.CENTER, wrap=True, max_width_chars=60)
-        e.set_markup("<big>Wybierz host z listy</big>\n\n<span foreground='#888'>Zobaczysz jego aktualne problemy, "
+        e.set_markup(f"<big>Wybierz host z listy</big>\n\n<span foreground='{style.MUTED}'>Zobaczysz jego aktualne problemy, "
                      "historię portów i wszystkie skany, w których się pojawił.</span>")
         self.host_stack.add_named(e, "empty")
         hb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=18)
         top = Gtk.Box(spacing=10)
         self.hd_title = Gtk.Label(xalign=0, selectable=True, ellipsize=Pango.EllipsizeMode.END)
+        add_class(self.hd_title, "mono")
         top.pack_start(self.hd_title, True, True, 0)
         b = Gtk.Button(label="Raport HTML hosta…")
         b.connect("clicked", self.on_host_report)
@@ -1686,14 +1785,13 @@ class MainWindow(Gtk.ApplicationWindow):
         self.add_sev_column(self.hf_view)
         for title, idx in [("Port", 3), ("Problem", 4)]:
             c = Gtk.TreeViewColumn(title, Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END), text=idx)
-            c.set_resizable(True)
-            c.set_min_width(90 if idx == 3 else 320)
+            c.set_fixed_width(88 if idx == 3 else 340)
             self.hf_view.append_column(c)
-        rd = Gtk.CellRendererText(wrap_mode=Pango.WrapMode.WORD_CHAR, wrap_width=420)
-        rd.set_property("foreground", "#777")
+        rd = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END, foreground=style.MUTED)
         cd = Gtk.TreeViewColumn("Szczegóły", rd, text=5)
         cd.set_expand(True)
         self.hf_view.append_column(cd)
+        self.setup_columns(self.hf_view, "host_findings", ["sev", "port", "title", "detail"], mono=("port",))
         self.lbl_hd_f = Gtk.Label(label="Aktualne problemy")
         nb.append_page(self.details_pane(self.hf_view, self.hf_store, lambda: {}), self.lbl_hd_f)
         # porty: port, usługa, pierwszy raz, ostatnio, status, liczba skanów
@@ -1701,10 +1799,12 @@ class MainWindow(Gtk.ApplicationWindow):
         hp = Gtk.TreeView(model=self.hp_store)
         for i, title in enumerate(["Port", "Usługa", "Pierwszy raz", "Ostatnio", "W ostatnim skanie", "Skanów"]):
             c = Gtk.TreeViewColumn(title, Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END), text=i)
-            c.set_resizable(True)
+            c.set_fixed_width((90, 200, 140, 140, 140, 80)[i])
             c.set_expand(i == 1)
             c.set_sort_column_id(6 if i == 0 else i)
             hp.append_column(c)
+        self.setup_columns(hp, "host_ports", ["port", "service", "first", "last", "now", "times"],
+                           mono=("port", "first", "last"))
         self.lbl_hd_p = Gtk.Label(label="Porty")
         nb.append_page(self.scrolled(hp), self.lbl_hd_p)
         # historia: data, skan, porty, K, W, Ś, N, id
@@ -1718,9 +1818,10 @@ class MainWindow(Gtk.ApplicationWindow):
                 r.set_property("foreground", color)
                 r.set_property("weight", 700)
             c = Gtk.TreeViewColumn(title, r, text=i)
-            c.set_resizable(True)
             c.set_expand(i == 1)
             hh.append_column(c)
+        self.setup_columns(hh, "host_scans", ["date", "scan", "ports", "crit", "high", "medium", "low"],
+                           mono=("date",))
         hh.connect("row-activated", lambda v, path, col: self.open_scan_id(self.hh_store[path][7]))
         self.lbl_hd_h = Gtk.Label(label="Historia skanów")
         nb.append_page(self.scrolled(hh), self.lbl_hd_h)
@@ -2191,7 +2292,7 @@ class MainWindow(Gtk.ApplicationWindow):
         box.pack_start(logo_image(brand.mark_svg, 72, margin_top=16), False, False, 0)
         head = Gtk.Label(margin=12)
         head.set_markup(f"<span size='x-large' weight='bold'>NetAudit {html.escape(na.VERSION)}</span>\n"
-                        "<span foreground='#888'>Skaner bezpieczeństwa sieci lokalnej i serwerów</span>")
+                        f"<span foreground='{style.MUTED}'>Skaner bezpieczeństwa sieci lokalnej i serwerów</span>")
         head.set_justify(Gtk.Justification.CENTER)
         box.pack_start(head, False, False, 0)
         box.pack_start(Gtk.Label(label="© T&I Bartłomiej Nitka · licencja MIT"), False, False, 0)
@@ -2296,6 +2397,7 @@ class App(Gtk.Application):
                 d.run()
                 d.destroy()
                 return
+            apply_style()
             set_app_icon()
             win = MainWindow(self)
         win.present()

@@ -71,6 +71,7 @@ The code is currently a flat set of modules (a package refactor is planned).
 | `netaudit_external.py` | testssl.sh and nuclei integration |
 | `netaudit_report.py` | HTML report, fix and verification instructions |
 | `netaudit_brand.py` | Logo as inline SVG (HTML report, GUI); files for the READMEs and the app icon are in `docs/assets/` |
+| `netaudit_style.py` | Look of the desktop app: colours, GTK CSS, saved column layout |
 | `netaudit_i18n.py`, `lang_en.json` | Translations (Polish strings are the keys) |
 
 Run the checks locally:
