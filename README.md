@@ -22,6 +22,8 @@ Both editions share the same scan engine, rules and history format, so their res
 | **Desktop** (Linux, GTK) | Window app with Scan / Results / Hosts tabs, profiles, history, trend, HTML reports | `bash install.sh` |
 | **Server** (CLI + systemd) | Scans from the terminal or on a schedule, reports written to a directory, change summaries, notification hook | `sudo bash install-server.sh` – see [docs/README_SERVER.en.md](docs/README_SERVER.en.md) |
 
+Step by step: [Installation](#installation).
+
 The UI, reports and all texts are available in **Polish and English**.
 
 ## What it checks
@@ -46,6 +48,38 @@ a concrete fix and a "verify yourself" command (curl / openssl / testssl / nmap)
 - Root (or nmap capabilities) for OS detection and UDP scans
 
 Only scan networks and systems you are authorised to test.
+
+## Installation
+
+1. Download `netaudit-X.Y.Z.zip` from the [latest release](https://github.com/T-I-PL/netaudit/releases/latest)
+   (listed under *Assets*; not the *Source code* archives).
+2. Open a terminal in the directory with the downloaded file and unpack it. This creates a `netaudit` folder:
+   ```
+   unzip netaudit-X.Y.Z.zip
+   ```
+   Replace `X.Y.Z` with the version you downloaded. You can also unpack the file in the file manager.
+3. Go into the unpacked folder:
+   ```
+   cd netaudit
+   ```
+4. Run the installer from there.
+
+   Desktop edition, without `sudo` (the installer asks for the password itself when it needs it):
+   ```
+   bash install.sh
+   ```
+   Server edition:
+   ```
+   sudo bash install-server.sh
+   ```
+
+The desktop app then appears in the system menu as **NetAudit**. For the first steps on a server see
+[docs/README_SERVER.en.md](docs/README_SERVER.en.md). The unpacked folder is no longer needed after installation.
+
+**Updating:** download and unpack the new version and run the same installer again. Scan history, profiles and settings are kept.
+
+**Uninstalling:** run `bash install.sh --uninstall` (server: `sudo bash install-server.sh --uninstall`) in the unpacked folder.
+Scan history is kept.
 
 ## Data locations
 

@@ -22,6 +22,8 @@ Obie edycje używają tego samego silnika, reguł i formatu historii, więc ich 
 | **Desktop** (Linux, GTK) | Aplikacja okienkowa: zakładki Skanowanie / Wyniki / Hosty, profile, historia, trend, raporty HTML | `bash install.sh` |
 | **Serwer** (CLI + systemd) | Skany z terminala i z harmonogramu, raporty do katalogu, podsumowanie zmian, hook powiadomień | `sudo bash install-server.sh` – patrz [docs/README_SERVER.md](docs/README_SERVER.md) |
 
+Krok po kroku: [Instalacja](#instalacja).
+
 Interfejs, raporty i wszystkie teksty są dostępne **po polsku i po angielsku**.
 
 ## Co sprawdza
@@ -46,6 +48,38 @@ konkretną instrukcję naprawy i polecenie „sprawdź sam” (curl / openssl / 
 - Root (albo uprawnienia nmapa) do wykrywania systemu i skanu UDP
 
 Skanuj wyłącznie sieci i systemy, do których masz uprawnienia.
+
+## Instalacja
+
+1. Pobierz plik `netaudit-X.Y.Z.zip` z [najnowszego wydania](https://github.com/T-I-PL/netaudit/releases/latest)
+   (na liście *Assets*; nie archiwa *Source code*).
+2. Otwórz terminal w katalogu z pobranym plikiem i rozpakuj go. Powstanie folder `netaudit`:
+   ```
+   unzip netaudit-X.Y.Z.zip
+   ```
+   Zamiast `X.Y.Z` wpisz numer pobranej wersji. Plik można też rozpakować w menedżerze plików.
+3. Wejdź do rozpakowanego folderu:
+   ```
+   cd netaudit
+   ```
+4. Będąc w tym folderze, uruchom instalator.
+
+   Edycja desktop, bez `sudo` (instalator sam poprosi o hasło, gdy będzie potrzebne):
+   ```
+   bash install.sh
+   ```
+   Edycja serwerowa:
+   ```
+   sudo bash install-server.sh
+   ```
+
+Aplikacja desktop pojawi się w menu systemu jako **NetAudit**. Pierwsze kroki na serwerze opisuje
+[docs/README_SERVER.md](docs/README_SERVER.md). Po instalacji rozpakowany folder nie jest już potrzebny.
+
+**Aktualizacja:** pobierz i rozpakuj nową wersję, a potem uruchom ten sam instalator jeszcze raz. Historia skanów, profile i ustawienia zostają.
+
+**Odinstalowanie:** w rozpakowanym folderze uruchom `bash install.sh --uninstall` (serwer: `sudo bash install-server.sh --uninstall`).
+Historia skanów zostaje.
 
 ## Gdzie są dane
 
