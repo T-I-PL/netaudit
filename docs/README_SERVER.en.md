@@ -91,7 +91,7 @@ Scan logs: `journalctl -u 'netaudit-scan@*'`. The full nmap log is in `/var/lib/
 
 ```
 /var/lib/netaudit/reports/<profile>/<date_time>/
-    <name>_<date>_<time>.html   e.g. Public_servers_2026-12-15_0300.html
+    <name>_<date>_<time>_<language>.html   e.g. Public_servers_2026-12-15_0300_en.html
                      (with "lang": "en,pl" two files: …_en.html and …_pl.html)
     changes.txt      summary: findings, changes since the previous scan
     scan.json        full scan data

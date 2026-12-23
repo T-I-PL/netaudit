@@ -274,9 +274,7 @@ def write_reports(scan, scans=None, dest=None):
     first = i18n.lang()
     for lg in CFG["langs"]:
         i18n.set_lang(lg)
-        stem = core.report_basename(scan)
-        name = f"{stem}.html" if len(CFG["langs"]) == 1 else f"{stem}_{lg}.html"
-        path = os.path.join(base, name)
+        path = os.path.join(base, i18n.html_name(core.report_basename(scan)))
         na.write_html(path, scan["findings"], hosts, meta)
         paths.append(path)
     i18n.set_lang(first)

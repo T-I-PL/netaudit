@@ -1798,7 +1798,7 @@ class MainWindow(Gtk.ApplicationWindow):
         e = self.host_index().get(getattr(self, "cur_host", None))
         if not e:
             return
-        path = self.save_dialog("Zapisz raport HTML hosta", core.host_report_basename(e) + ".html",
+        path = self.save_dialog("Zapisz raport HTML hosta", i18n.html_name(core.host_report_basename(e)),
                                 "*.html")
         if not path:
             return
@@ -2128,7 +2128,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def on_export_html(self, *_):
         if not self.scan:
             return
-        path = self.save_dialog("Zapisz raport HTML", self.base_name() + ".html", "*.html")
+        path = self.save_dialog("Zapisz raport HTML", i18n.html_name(self.base_name()), "*.html")
         if not path:
             return
         hosts = {h["ip"]: h for h in self.scan["hosts"]}

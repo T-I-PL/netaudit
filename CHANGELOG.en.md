@@ -20,6 +20,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 - The list points out abandoned names, i.e. a CNAME to a name that no longer exists, and names that were not there in the previous search.
 - Server edition: the `netaudit-server subdomains DOMAIN` command.
 
+### Changed
+
+- The HTML report file name ends with the report language, e.g. `Public_servers_2026-12-15_0300_en.html` or `…_pl.html`. This applies to the scan and host reports in the app, the server edition and the default name in `netaudit.py`. If your own script looks for the report by name, adjust it; the `NETAUDIT_REPORT` variable points to the right file.
+
 ## [0.24.1] - 2026-12-23
 
 **Several names on one IP address.**

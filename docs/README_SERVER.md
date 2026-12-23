@@ -91,7 +91,7 @@ Logi skanów: `journalctl -u 'netaudit-scan@*'`. Pełny log nmapa jest w `/var/l
 
 ```
 /var/lib/netaudit/reports/<profil>/<data_godzina>/
-    <nazwa>_<data>_<godzina>.html   np. Serwery_publiczne_2026-12-15_0300.html
+    <nazwa>_<data>_<godzina>_<język>.html   np. Serwery_publiczne_2026-12-15_0300_pl.html
                      (przy "lang": "pl,en" dwa pliki: …_pl.html i …_en.html)
     zmiany.txt       podsumowanie: znaleziska, zmiany względem poprzedniego skanu
     skan.json        pełne dane skanu
