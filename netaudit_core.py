@@ -15,12 +15,14 @@ import pty
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import termios
 import threading
 import time
 import uuid
+import xml.etree.ElementTree as ET
 
 APP_DIR = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, APP_DIR)
@@ -73,11 +75,12 @@ def ipkey(ip):
 
 
 def fkey(f):
-    return f"{f['ip']}|{f['port']}|{f['title']}"
+    key = f"{f['ip']}|{f['port']}|{f['title']}"
+    return f"{key}|{f['site']}" if f.get("site") else key      # several names on one address
 
 
 def host_to_json(h):
-    d = {k: v for k, v in h.items() if k not in ("hostscripts", "ports")}
+    d = {k: v for k, v in h.items() if k not in ("hostscripts", "ports", "sites")}
     d["ports"] = [{k: v for k, v in p.items() if k != "scripts"} for p in h["ports"]]
     return d
 
@@ -211,8 +214,9 @@ def build_host_index(scans):
             ip = h["ip"]
             e = idx.setdefault(ip, {"ip": ip, "names": [], "vendor": "", "os": "", "mac": "", "visits": [],
                                     "ports": {}})
-            if h.get("hostname") and h["hostname"] not in e["names"]:
-                e["names"].append(h["hostname"])
+            for name in [h.get("hostname"), *(h.get("names") or [])]:
+                if name and name not in e["names"]:
+                    e["names"].append(name)
             e["vendor"] = h.get("vendor") or e["vendor"]
             e["mac"] = h.get("mac") or e["mac"]
             if h.get("os"):
@@ -260,6 +264,33 @@ def is_name(t):
     return not is_v6(t) and bool(re.search(r"[A-Za-z]", t))
 
 
+def first_address(name, v6=False):
+    """The address nmap will scan for a name (the first one returned by the system), or None."""
+    try:
+        return socket.getaddrinfo(name, None, socket.AF_INET6 if v6 else socket.AF_INET,
+                                  socket.SOCK_STREAM)[0][4][0]
+    except (OSError, UnicodeError):
+        return None
+
+
+def group_names(targets, v6=False, resolve=first_address):
+    """Names that point to one address: ports are scanned once, under the first name in alphabetical order (so the
+    order of targets does not affect comparisons). Returns (targets for nmap, {first name: [other names]})."""
+    names = sorted({t for t in targets if is_name(t) and "/" not in t})
+    leader, groups = {}, {}
+    skip = set()
+    for n in names:
+        ip = resolve(n, v6)
+        if ip is None:
+            continue                     # nmap reports the unresolved name
+        if ip in leader:
+            groups.setdefault(leader[ip], []).append(n)
+            skip.add(n)
+        else:
+            leader[ip] = n
+    return [t for t in dict.fromkeys(targets) if t not in skip], groups
+
+
 class ScanJob(threading.Thread):
     def __init__(self, params, privileged, on_line, on_progress, on_done, dispatch=_direct):
         super().__init__(daemon=True)
@@ -272,6 +303,7 @@ class ScanJob(threading.Thread):
         self.raw = os.path.join(RAW_DIR, self.id)
         self.logbuf = [f"NetAudit {na.VERSION} – skan rozpoczęty {dt.datetime.now():%Y-%m-%d %H:%M:%S}\n"]
         self.pn = self.no_ping()
+        self.groups = []                 # [(first name, [other names on the same address], ipv6)]
 
     def _fail(self, msg):
         """Błąd lub brak wyników: log trafia na dysk, żeby dało się go później przejrzeć."""
@@ -316,7 +348,8 @@ class ScanJob(threading.Thread):
             return ["--dns-servers", p["dns_server"]]
         return []
 
-    def _tcp_cmd(self, xml, v6=False):
+    def _tcp_cmd(self, xml, v6=False, only_ports=None):
+        """only_ports: known open web ports, for another name on an address that was already scanned."""
         p = self.p
         scripts = list(na.NSE_TCP)
         if p.get("cve_source") == "vulners":
@@ -336,11 +369,13 @@ class ScanJob(threading.Thread):
         if self.priv and os.geteuid() != 0:
             cmd.append("--privileged")
         cmd += self._dns()
-        if self.pn:
+        if self.pn or only_ports:
             cmd.append("-Pn")
         if p.get("cve_source") == "vulners":
             cmd += ["--script-args", f"mincvss={p['min_cvss']}"]
-        if p["ports"] == "all":
+        if only_ports:
+            cmd += ["-p", ",".join(map(str, only_ports))]
+        elif p["ports"] == "all":
             cmd += ["-p-"]
         elif p["ports"] == "custom":
             cmd += ["-p", p["custom_ports"]]
@@ -351,7 +386,7 @@ class ScanJob(threading.Thread):
                 cmd += ["-p", ",".join(map(str, top)) + "," + extra]
             else:
                 cmd += ["--top-ports", p["ports"]]
-        if self.priv and p["os"]:
+        if self.priv and p["os"] and not only_ports:
             cmd += ["-O", "--osscan-limit"]
         if p.get("script_timeout"):
             cmd += ["--script-timeout", p["script_timeout"]]
@@ -367,6 +402,12 @@ class ScanJob(threading.Thread):
         t6 = [t for t in p["targets"] if is_v6(t)]
         if p.get("ipv6"):
             t6 += [t for t in p["targets"] if is_name(t)]
+        t4, g4 = group_names(t4)
+        t6, g6 = group_names(t6, v6=True)
+        self.groups = [(n, o, False) for n, o in g4.items()] + [(n, o, True) for n, o in g6.items()]
+        for first, others, _ in self.groups:
+            self._log("Wspólny adres IP: " + ", ".join([first, *others])
+                      + " – porty sprawdzane raz, strony WWW i certyfikaty osobno dla każdej nazwy.")
         phases = []
         if t4:
             xml = os.path.join(self.raw, "tcp.xml")
@@ -388,6 +429,33 @@ class ScanJob(threading.Thread):
                 ucmd += ["--exclude", ",".join(excl)]
             phases.append(("SNMP i IPMI (UDP)", ucmd + t4, xml))
         return phases
+
+    def _scan_sites(self, hosts):
+        """Other names on an already scanned address: only its web and TLS ports, asked by name."""
+        for i, (first, others, v6) in enumerate(self.groups, 1):
+            host = next((h for h in hosts.values() if h.get("target_name") == first and is_v6(h["ip"]) == v6), None)
+            ports = sorted({p for p, _ in fp.endpoints(host)} | set(ext.tls_endpoints(host))) if host else []
+            if not ports:
+                self._log("Bez otwartych portów WWW i TLS, więc nie ma czego sprawdzać osobno dla nazw: "
+                          + ", ".join(others))
+                if host:
+                    host["names"] = [first, *others]
+                continue
+            xml = os.path.join(self.raw, f"sites{i}.xml")
+            rc = self._exec(f"Strony pod wspólnym adresem {host['ip']}: {', '.join(others)}",
+                            self._tcp_cmd(xml, v6=v6, only_ports=ports) + others)
+            try:
+                if rc == 0:
+                    na.parse_nmap_xml(xml, hosts)
+            except (OSError, ET.ParseError):
+                rc = 1
+            if rc != 0:
+                self._log("Uwaga: nmap nie sprawdził tych nazw osobno; testy stron WWW i tak zostaną wykonane.")
+            done = {h.get("target_name") for h in na.web_views(hosts).values() if is_v6(h["ip"]) == v6}
+            for name in others:
+                if name not in done:
+                    na.new_site(host, name, [dict(p, scripts={}) for p in host["ports"]
+                                             if p["proto"] == "tcp" and p["port"] in ports])
 
     def _exec(self, stage, cmd):
         """Uruchamia polecenie w pseudoterminalu – nmap wypisuje postęp (procent, czas do końca)
@@ -481,13 +549,16 @@ class ScanJob(threading.Thread):
                     self._fail(hint)
                     return
 
+            self._scan_sites(hosts)
+            views = na.web_views(hosts)
+
             # --- rozpoznawanie produktów (jak atakujący) i widok Shodana
             detections, shodan = {}, {}
             if p.get("fingerprint", True):
                 self._ui(self.on_progress, "Rozpoznawanie produktów na stronach WWW…", None)
                 self._log("Rozpoznawanie produktów (strony WWW i nierozpoznane porty):")
                 t0 = time.time()
-                detections = fp.fingerprint_hosts(hosts, None, lambda: self.cancelled, log=self._log)
+                detections = fp.fingerprint_hosts(views, None, lambda: self.cancelled, log=self._log)
                 if self.cancelled:
                     raise JobCancelled()
                 n = sum(1 for v in detections.values() for d in v)
@@ -498,7 +569,7 @@ class ScanJob(threading.Thread):
                 self._ui(self.on_progress, "Sprawdzanie listowania katalogów i wystawionych plików…", None)
                 self._log("Listowanie katalogów i wystawione pliki:")
                 t0 = time.time()
-                exposure = exq.check_hosts(hosts, detections, fp.endpoints,
+                exposure = exq.check_hosts(views, detections, fp.endpoints,
                                            lambda ip: p.get("public", True) and na.is_public(ip),
                                            lambda: self.cancelled, log=self._log,
                                            mask=p.get("redact", True))
@@ -516,9 +587,9 @@ class ScanJob(threading.Thread):
             # --- dodatkowe narzędzia (po nmapie, bo potrzebują listy portów)
             extra_jobs = []
             if p.get("tls") == "testssl" and ext.testssl_path():
-                extra_jobs += ext.plan_testssl(hosts, self.raw, ext.testssl_path())
+                extra_jobs += ext.plan_testssl(views, self.raw, ext.testssl_path())
             if p.get("nuclei", "off") != "off" and ext.nuclei_path():
-                extra_jobs += ext.plan_nuclei(hosts, self.raw, ext.nuclei_path(), p["nuclei"],
+                extra_jobs += ext.plan_nuclei(views, self.raw, ext.nuclei_path(), p["nuclei"],
                                               p.get("nuclei_sev", "low"), p.get("nuclei_login", False))
             extra = []
             for i, (label, cmd, parse) in enumerate(extra_jobs, 1):
@@ -545,14 +616,14 @@ class ScanJob(threading.Thread):
             libmarks = [f for f in exposure if f.get("title") == "__jslib__"]
             exposure = [f for f in exposure if f.get("title") != "__jslib__"]
             try:
-                for ip, h in hosts.items():
+                for key, h in views.items():
                     findings += na.analyze(h, p["min_cvss"], db if use_local else None,
                                            context=ctx, public=p.get("public", True))
-                    pub = na.host_exposed(ip, ctx, p.get("public", True))
-                    findings += fp.findings_for(h, detections.get(ip, []), db, p["min_cvss"], pub,
+                    pub = na.host_exposed(h["ip"], ctx, p.get("public", True))
+                    findings += fp.findings_for(h, detections.get(key, []), db, p["min_cvss"], pub,
                                                 na.add_local_cve_findings)
-                    if ip in shodan:
-                        findings += fp.shodan_findings(h, shodan[ip], db)
+                    if key in shodan:
+                        findings += fp.shodan_findings(h, shodan[key], db)
                 for f in libmarks:                       # przestarzałe biblioteki JS → CVE
                     lib = f["lib"]
                     hits = []
@@ -571,6 +642,10 @@ class ScanJob(threading.Thread):
                 if db:
                     db.close()
             findings += extra + exposure + mailf
+            sites = {(h["ip"], h["target_name"]) for h in views.values() if h.get("site_of")}
+            for f in findings:
+                if (f["ip"], f.get("hostname")) in sites:
+                    f["site"] = f["hostname"]
             if ctx == "lan":
                 na.soften_lan(findings)
             findings.sort(key=lambda f: (na.SEV_RANK[f["sev"]], ipkey(f["ip"]), str(f["port"])))

@@ -8,6 +8,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-23
+
+**Several names on one IP address.**
+
+### Fixed
+
+- When “Targets” contained two names pointing to the same IP address, the web page tests, testssl and nuclei checked only one of them and the report did not say so. Now every name is checked separately: the web page, exposed files, the certificate and the TLS settings.
+- The ports of a shared address are scanned once instead of once per name. Open ports and findings about services are no longer repeated in the report.
+
+### Changed
+
+- The report, the host list and the history show all names checked on an address, and a finding about a particular site carries its name.
+- At most two sites are checked at once on one IP address, to avoid overloading the server or triggering a block for too many requests.
+- The first scan of such targets after the update may show differences from the previous one, because it covers sites that were skipped before. Scans with one name per address compare as before.
+
 ## [0.24.0] - 2026-12-22
 
 **Licence in the “About” window.**

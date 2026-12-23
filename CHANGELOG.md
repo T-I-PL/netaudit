@@ -8,6 +8,21 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-23
+
+**Kilka nazw na jednym adresie IP.**
+
+### Naprawiono
+
+- Gdy w „Celach” były dwie nazwy wskazujące ten sam adres IP, testy stron WWW, testssl i nuclei sprawdzały tylko jedną z nich, a raport o tym nie informował. Teraz każda nazwa jest sprawdzana osobno: strona WWW, wystawione pliki, certyfikat i ustawienia TLS.
+- Porty wspólnego adresu są skanowane raz, a nie osobno dla każdej nazwy. Otwarte porty i znaleziska dotyczące usług nie powtarzają się już w raporcie.
+
+### Zmieniono
+
+- Raport, lista hostów i historia pokazują wszystkie nazwy sprawdzone pod danym adresem, a znalezisko dotyczące konkretnej strony ma jej nazwę.
+- Na jednym adresie IP sprawdzane są najwyżej dwie strony naraz, żeby nie przeciążać serwera i nie wywołać blokady za zbyt wiele zapytań.
+- Pierwszy skan takich celów po aktualizacji może pokazać różnice względem poprzedniego, bo obejmuje strony, które wcześniej były pomijane. Skany z jedną nazwą na adres porównują się jak dotąd.
+
 ## [0.24.0] - 2026-12-22
 
 **Licencja w oknie „O programie”.**

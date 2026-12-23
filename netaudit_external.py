@@ -70,6 +70,12 @@ def _name_for(host):
     return host.get("target_name") or host["ip"]
 
 
+def _file_id(host):
+    """Part of a result file name: unique for every address and, on a shared address, for every name."""
+    fid = re.sub(r"[^0-9A-Za-z]", "_", host["ip"])
+    return fid + "_" + re.sub(r"[^0-9A-Za-z.-]", "_", host["target_name"]) if host.get("site_of") else fid
+
+
 def _bracket(h):
     return f"[{h}]" if ":" in h else h
 
@@ -108,7 +114,7 @@ def plan_testssl(hosts, workdir, binary):
         for port in tls_endpoints(h):
             name = _name_for(h)
             v6 = ":" in h["ip"]
-            jf = os.path.join(workdir, f"testssl_{re.sub(r'[^0-9A-Za-z]', '_', h['ip'])}_{port}.json")
+            jf = os.path.join(workdir, f"testssl_{_file_id(h)}_{port}.json")
             if os.path.exists(jf):
                 os.remove(jf)
             cmd = [binary, "--quiet", "--color", "0", "--warnings", "batch", "--jsonfile", jf,
@@ -249,7 +255,7 @@ def plan_nuclei(hosts, workdir, binary, profile="quick", min_sev="low", allow_lo
         eps = web_endpoints(h)
         if not eps:
             continue
-        safe = re.sub(r"[^0-9A-Za-z]", "_", h["ip"])
+        safe = _file_id(h)
         lst = os.path.join(workdir, f"nuclei_{safe}.txt")
         res = os.path.join(workdir, f"nuclei_{safe}.jsonl")
         with open(lst, "w", encoding="utf-8") as fh:

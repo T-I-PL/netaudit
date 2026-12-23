@@ -243,9 +243,13 @@ def summary_text(scan, ch, paths):
                 L.append("")
                 L.append(f"{title} ({len(rows)}):")
                 L.extend("  " + r for r in rows)
-        block("Nowe znaleziska", [f"[{f['sev']}] {V(f['ip'])} {f['port']} {f['title']}" for f in
+
+        def line(f):
+            site = f" ({V(f['site'])})" if f.get("site") else ""
+            return f"[{f['sev']}] {V(f['ip'])}{site} {f['port']} {f['title']}"
+        block("Nowe znaleziska", [line(f) for f in
                                   sorted(ch["new"], key=lambda f: SEV_ORDER.index(f["sev"]))])
-        block("Rozwiązane znaleziska", [f"[{f['sev']}] {V(f['ip'])} {f['port']} {f['title']}" for f in
+        block("Rozwiązane znaleziska", [line(f) for f in
                                         sorted(ch["resolved"], key=lambda f: SEV_ORDER.index(f["sev"]))])
         block("Nowe otwarte porty", [V(f"{ip} {pt}") for ip, pt in ch["ports_open"]])
         block("Zamknięte porty", [V(f"{ip} {pt}") for ip, pt in ch["ports_closed"]])
