@@ -9,7 +9,7 @@ import html
 import re
 
 import netaudit_brand as brand
-from netaudit import SEV, SEV_RANK
+from netaudit import SEV, SEV_RANK, host_label
 from netaudit_i18n import NT, T, T_html
 
 E = html.escape
@@ -511,7 +511,7 @@ VERDICT = {
 
 def _target(f, hosts):
     h = hosts.get(f["ip"]) or {}
-    return h.get("target_name") or f["ip"]
+    return f.get("site") or h.get("target_name") or f["ip"]
 
 
 def verify_for(f, hosts):
@@ -679,7 +679,7 @@ def build_html(findings, hosts, meta, extra_html=""):
         why, fix = fix_for(g["title"])
         ips = sorted({f["ip"] for f in g["items"]}, key=ipkey)
         is_new = any(f.get("new") for f in g["items"])
-        q = " ".join([T(g["title"])] + ips + [hosts.get(ip, {}).get("hostname") or "" for ip in ips]).lower()
+        q = " ".join([T(g["title"])] + ips + [host_label(hosts.get(ip, {})) for ip in ips]).lower()
         # wspólny opis pokazujemy raz nad tabelą tylko wtedy, gdy kilka hostów ma dokładnie ten sam
         same = len(g["items"]) > 1 and len({f.get("detail") or "" for f in g["items"]}) == 1
         common = (f"<p class='common'>{E(T(g['items'][0].get('detail') or ''))}</p>"
@@ -720,13 +720,14 @@ def build_html(findings, hosts, meta, extra_html=""):
             f"<td class='mut'>{E(p.get('extrainfo') or '')}</td></tr>"
             for p in sorted(h.get("ports", []), key=lambda p: (p["proto"], p["port"])))
         flist = "".join(f"<li>{sev_badge(f['sev'])}<span>{E(T(f['title']))}"
-                        f"<small class='mut'> {E(str(f['port']))}</small></span></li>" for f in fs)
+                        f"<small class='mut'> {E(str(f['port']))}{' · ' + NT(E(f['site'])) if f.get('site') else ''}</small>"
+                        f"</span></li>" for f in fs)
         sc = score(ip)
         worst_h = fs[0]["sev"] if fs else None
-        q = " ".join([ip, h.get("hostname") or "", os_name(h), h.get("vendor") or ""]).lower()
+        q = " ".join([ip, host_label(h), os_name(h), h.get("vendor") or ""]).lower()
         host_rows.append(
             f"<details class='host' data-q='{E(q)}'><summary>"
-            f"<span class='ip'>{E(ip)}</span><span class='hn'>{NT(E(h.get('hostname') or '—'))}</span>"
+            f"<span class='ip'>{E(ip)}</span><span class='hn'>{NT(E(host_label(h) or '—'))}</span>"
             f"<span class='os mut'>{E(os_name(h) or h.get('vendor') or '')}</span>"
             f"<span class='pills'>{pills(fs)}</span>"
             f"<span class='risk'><i class='{'v' + str(SEV_RANK[worst_h]) if worst_h else ''}' "
@@ -749,7 +750,8 @@ def build_html(findings, hosts, meta, extra_html=""):
                 return f"<p class='mut'>{empty}</p>"
             return "<ul class='flist'>" + "".join(
                 f"<li>{sev_badge(f['sev'])}<span>{E(T(f['title']))} <small class='mut'>{E(f['ip'])} "
-                f"{E(str(f['port']))}</small></span></li>" for f in fs) + "</ul>"
+                f"{E(str(f['port']))}{' · ' + NT(E(f['site'])) if f.get('site') else ''}</small></span></li>"
+                for f in fs) + "</ul>"
         changes = (f"<section><h2>Zmiany od skanu z {E(meta['compared_to']['date'])}</h2>"
                    f"<div class='cols'><div><h3>Nowe ({len(new_f)})</h3>{mini(new_f, 'Brak nowych problemów.')}</div>"
                    f"<div><h3>Rozwiązane ({len(res_f)})</h3>{mini(res_f, 'Nic nie zostało jeszcze naprawione.')}</div>"

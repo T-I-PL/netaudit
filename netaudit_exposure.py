@@ -13,6 +13,7 @@ Każde znalezisko jest potwierdzane treścią odpowiedzi, a nie samym kodem 200 
 („miękkie 404”) nie dają fałszywych alarmów.
 """
 import re
+import threading
 import uuid
 from urllib.parse import unquote, urljoin, urlsplit
 
@@ -843,6 +844,9 @@ def cert_names(port):
     return seen
 
 
+PER_ADDRESS = 2          # sites tested at once on one address (many names may share one reverse proxy)
+
+
 def check_hosts(hosts, detections, endpoints_fn, public_fn, cancelled=lambda: False, workers=6, log=None,
                 mask=True):
     """Uruchamia check() dla każdej strony WWW. Zwraca listę znalezisk z ip/hostname/port."""
@@ -853,7 +857,7 @@ def check_hosts(hosts, detections, endpoints_fn, public_fn, cancelled=lambda: Fa
             pid = f"{port}/tcp"
             prods = sorted({d["rule"] for d in detections.get(ip, []) if d.get("port") == pid})
             known = [d["url"] for d in detections.get(ip, []) if d.get("port") == pid and d.get("url")]
-            jobs.append((h, pid, known[:1] + [u for u in urls if u not in known[:1]], prods, public_fn(ip)))
+            jobs.append((h, pid, known[:1] + [u for u in urls if u not in known[:1]], prods, public_fn(h["ip"])))
     out = []
     # skan po samym adresie IP, a certyfikat wystawiony na nazwy → przed serwerem są vhosty / reverse proxy
     # (np. HAProxy); bez nazwy w zapytaniu sprawdzamy tylko stronę domyślną, która może być czymś innym
@@ -870,11 +874,17 @@ def check_hosts(hosts, detections, endpoints_fn, public_fn, cancelled=lambda: Fa
                             + ". Najpewniej to reverse proxy (np. HAProxy) albo kilka vhostów: skan po samym adresie IP "
                               "sprawdził tylko stronę domyślną, która może być czymś innym niż te nazwy. Żeby sprawdzić "
                               "konkretną stronę, wpisz w „Cele” nazwę domeny."})
+    limit = {h["ip"]: threading.Semaphore(PER_ADDRESS) for h in hosts.values()}
+
+    def visit(ip, *args):
+        with limit[ip]:
+            return check(*args)
+
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {}
         for h, pid, urls, prods, pub in jobs:
             diag = []
-            futs[ex.submit(check, urls, prods, pub, diag, mask)] = (h, pid, diag)
+            futs[ex.submit(visit, h["ip"], urls, prods, pub, diag, mask)] = (h, pid, diag)
         for fut in cf.as_completed(futs):
             if cancelled():
                 ex.shutdown(wait=False, cancel_futures=True)

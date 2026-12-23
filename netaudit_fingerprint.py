@@ -16,6 +16,7 @@ import concurrent.futures as cf
 import json
 import re
 import ssl
+import threading
 import urllib.error
 import urllib.request
 
@@ -362,13 +363,22 @@ def from_nmap(host):
     return out
 
 
+PER_ADDRESS = 2          # sites tested at once on one address (many names may share one reverse proxy)
+
+
 def fingerprint_hosts(hosts, endpoints_fn=None, cancelled=lambda: False, workers=12, log=None):
-    """hosts: słownik z parse_nmap_xml. Zwraca {ip: [wykrycia]}."""
+    """hosts: słownik z parse_nmap_xml albo web_views. Zwraca {klucz: [wykrycia]}."""
     jobs = []
-    for h in hosts.values():
+    for key, h in hosts.items():
         for port, url in (endpoints_fn or endpoints)(h):
-            jobs.append((h["ip"], f"{port}/tcp", url))
-    res = {ip: from_nmap(h) for ip, h in hosts.items()}
+            jobs.append((key, f"{port}/tcp", url))
+    res = {key: [] if h.get("site_of") else from_nmap(h) for key, h in hosts.items()}
+    limit = {h["ip"]: threading.Semaphore(PER_ADDRESS) for h in hosts.values()}
+
+    def visit(key, url, diag):
+        with limit[hosts[key]["ip"]]:
+            return fingerprint_url(url, diag)
+
     if not jobs:
         return res
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
@@ -376,7 +386,7 @@ def fingerprint_hosts(hosts, endpoints_fn=None, cancelled=lambda: False, workers
         futs = {}
         for ip, pid, url in jobs:
             diags[(ip, pid)] = []
-            futs[ex.submit(fingerprint_url, url, diags[(ip, pid)])] = (ip, pid)
+            futs[ex.submit(visit, ip, url, diags[(ip, pid)])] = (ip, pid)
         for fut in cf.as_completed(futs):
             if cancelled():
                 ex.shutdown(wait=False, cancel_futures=True)

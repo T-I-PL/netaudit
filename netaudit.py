@@ -256,6 +256,31 @@ def run_nmap(cmd):
 # ---------------------------------------------------------------------------
 # Parsowanie XML z nmapa
 # ---------------------------------------------------------------------------
+def new_site(host, name, ports=()):
+    """Another scanned name on the address of `host` (virtual hosts, reverse proxy). Findings about the address
+    itself stay with the host; a site only carries what depends on the name: web pages and certificates."""
+    site = {"ip": host["ip"], "mac": host["mac"], "vendor": host["vendor"], "hostname": name, "target_name": name,
+            "site_of": host["ip"], "os": [], "ports": list(ports), "hostscripts": {}}
+    host.setdefault("sites", {})[name] = site
+    host["names"] = [host["target_name"], *host["sites"]]
+    return site
+
+
+def web_views(hosts):
+    """Everything the web and TLS tests should visit: {ip: host} plus {"ip|name": site} for additional names."""
+    out = {}
+    for ip, h in hosts.items():
+        out[ip] = h
+        for name, site in (h.get("sites") or {}).items():
+            out[f"{ip}|{name}"] = site
+    return out
+
+
+def host_label(host):
+    """Name(s) of a host for lists and reports."""
+    return ", ".join(host.get("names") or []) or host.get("hostname") or ""
+
+
 def parse_nmap_xml(path, hosts):
     root = ET.parse(path).getroot()
     for h in root.findall("host"):
@@ -270,17 +295,25 @@ def parse_nmap_xml(path, hosts):
                 mac, vendor = a.get("addr"), a.get("vendor")
         if not ip:
             continue
+        user = next((hn.get("name", "") for hn in h.findall("hostnames/hostname") if hn.get("type") == "user"), "")
         host = hosts.setdefault(ip, {"ip": ip, "mac": None, "vendor": None, "hostname": "",
                                      "os": [], "ports": [], "hostscripts": {}})
+        # the same address scanned earlier without a name: results obtained with a name are more precise
+        prefer_new = bool(user) and not host.get("target_name")
+        if user and host.get("target_name") and host["target_name"] != user:
+            host = (host.get("sites") or {}).get(user) or new_site(host, user)
+        seen = {(p["port"], p["proto"]): i for i, p in enumerate(host["ports"])}
         host["mac"] = host["mac"] or mac
         host["vendor"] = host["vendor"] or vendor
         for hn in h.findall("hostnames/hostname"):
             if not host["hostname"]:
                 host["hostname"] = hn.get("name", "")
-            if hn.get("type") == "user":
-                host["target_name"] = hn.get("name", "")
+        if user and not host.get("target_name"):
+            host["target_name"] = user
         for om in h.findall("os/osmatch"):
-            host["os"].append((om.get("name", ""), int(om.get("accuracy", "0"))))
+            match = (om.get("name", ""), int(om.get("accuracy", "0")))
+            if match not in host["os"]:
+                host["os"].append(match)
         for sc in h.findall("hostscript/script"):
             host["hostscripts"][sc.get("id")] = sc
         for p in h.findall("ports/port"):
@@ -290,7 +323,7 @@ def parse_nmap_xml(path, hosts):
                 continue
             svc = p.find("service")
             g = (lambda k: svc.get(k, "") if svc is not None else "")
-            host["ports"].append({
+            entry = {
                 "port": int(p.get("portid")),
                 "proto": p.get("protocol"),
                 "state": state.get("state"),
@@ -298,13 +331,38 @@ def parse_nmap_xml(path, hosts):
                 "extrainfo": g("extrainfo"), "ostype": g("ostype"), "tunnel": g("tunnel"),
                 "cpe": [c.text for c in svc.findall("cpe")] if svc is not None else [],
                 "scripts": {s.get("id"): s for s in p.findall("script")},
-            })
+            }
+            i = seen.get((entry["port"], entry["proto"]))
+            if i is None:
+                host["ports"].append(entry)
+            elif prefer_new:
+                host["ports"][i] = entry
     return hosts
 
 
 # ---------------------------------------------------------------------------
 # Analiza
 # ---------------------------------------------------------------------------
+def cert_findings(sc, pid, add):
+    """Findings from the certificate (nmap script ssl-cert)."""
+    if "ssl-cert" not in sc:
+        return
+    cert = sc["ssl-cert"]
+    na = cert.find(".//table[@key='validity']/elem[@key='notAfter']")
+    if na is not None and na.text:
+        try:
+            exp = dt.datetime.fromisoformat(na.text[:19])
+            if exp < dt.datetime.now():
+                add("ŚREDNIE", pid, "Certyfikat TLS wygasł", f"ważny do {exp:%Y-%m-%d}")
+        except ValueError:
+            pass
+    bits = cert.find(".//table[@key='pubkey']/elem[@key='bits']")
+    ktype = cert.find(".//table[@key='pubkey']/elem[@key='type']")
+    if bits is not None and ktype is not None and (ktype.text or "").lower() == "rsa":
+        if int(bits.text or 0) < 2048:
+            add("ŚREDNIE", pid, f"Słaby klucz RSA ({bits.text} bit)", "")
+
+
 def analyze(host, min_cvss, cvedb=None, context="auto", public=True, public_mode=None):
     out = []
 
@@ -314,6 +372,13 @@ def analyze(host, min_cvss, cvedb=None, context="auto", public=True, public_mode
         if cves:
             f["cves"] = cves
         out.append(f)
+
+    if host.get("site_of"):         # another name on the same address: only what depends on the name
+        for p in host["ports"]:
+            pid = f"{p['port']}/{p['proto']}"
+            cert_findings(p["scripts"], pid, add)
+            analyze_web(p, pid, p["scripts"], add, cvedb, min_cvss)
+        return apply_context_escalate(dict(host, ports=[]), out, host_exposed(host["ip"], context, public))
 
     # --- system operacyjny ---
     os_texts = [(n, f"fingerprint OS, pewność {a}%") for n, a in host["os"][:2] if a >= 90]
@@ -370,21 +435,7 @@ def analyze(host, min_cvss, cvedb=None, context="auto", public=True, public_mode
         if "ftp-anon" in sc and "Anonymous FTP login allowed" in sc["ftp-anon"].get("output", ""):
             add("WYSOKIE", pid, "Anonimowe logowanie FTP dozwolone", svc_str)
 
-        if "ssl-cert" in sc:
-            cert = sc["ssl-cert"]
-            na = cert.find(".//table[@key='validity']/elem[@key='notAfter']")
-            if na is not None and na.text:
-                try:
-                    exp = dt.datetime.fromisoformat(na.text[:19])
-                    if exp < dt.datetime.now():
-                        add("ŚREDNIE", pid, "Certyfikat TLS wygasł", f"ważny do {exp:%Y-%m-%d}")
-                except ValueError:
-                    pass
-            bits = cert.find(".//table[@key='pubkey']/elem[@key='bits']")
-            ktype = cert.find(".//table[@key='pubkey']/elem[@key='type']")
-            if bits is not None and ktype is not None and (ktype.text or "").lower() == "rsa":
-                if int(bits.text or 0) < 2048:
-                    add("ŚREDNIE", pid, f"Słaby klucz RSA ({bits.text} bit)", "")
+        cert_findings(sc, pid, add)
 
         if "snmp-sysdescr" in sc and sc["snmp-sysdescr"].get("output", "").strip() \
                 and "ERROR" not in sc["snmp-sysdescr"].get("output", ""):
@@ -746,7 +797,7 @@ def main():
             print("[!] Brak lokalnej bazy CVE – uruchom najpierw: python3 netaudit.py --update-cve-db")
     findings = []
     ctx = getattr(a, "context", "auto")
-    for h in hosts.values():
+    for h in web_views(hosts).values():
         findings += analyze(h, a.min_cvss, cvedb, context=ctx)
     if ctx == "lan":
         soften_lan(findings)
@@ -758,7 +809,7 @@ def main():
     write_html(prefix + ".html", findings, hosts, meta)
     with open(prefix + ".json", "w", encoding="utf-8") as fh:
         json.dump({"meta": meta, "findings": findings,
-                   "hosts": [{k: v for k, v in h.items() if k != "hostscripts"} |
+                   "hosts": [{k: v for k, v in h.items() if k not in ("hostscripts", "sites")} |
                              {"ports": [{k: v for k, v in p.items() if k != "scripts"} for p in h["ports"]]}
                              for h in hosts.values()]},
                   fh, ensure_ascii=False, indent=2)

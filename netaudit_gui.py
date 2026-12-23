@@ -1769,12 +1769,12 @@ class MainWindow(Gtk.ApplicationWindow):
             sub += "\nKontekst: sieć wewnętrzna – wagi za samą dostępność usług obniżone."
         elif cx == "internet":
             sub += "\nKontekst: jak w internecie – wagi za ekspozycję podniesione dla wszystkich hostów."
-        named = [(h["target_name"], h["ip"]) for h in scan.get("hosts", [])
-                 if h.get("target_name") and h["target_name"] != h["ip"]]
+        named = [(n, h["ip"]) for h in scan.get("hosts", []) for n in h.get("names") or [h.get("target_name")]
+                 if n and n != h["ip"]]
         if named:
-            sub += ("\nSkan po nazwie: " + ", ".join(f"{n} → {i}" for n, i in named[:3])
+            sub += ("\nSkan po nazwie: " + ", ".join(f"{n} → {i}" for n, i in named[:3]) + ("…" if len(named) > 3 else "")
                     + ". Porty i usługi dotyczą całego adresu IP (za reverse proxy mogą należeć do innych stron), "
-                      "testy WWW – tylko podanej nazwy.")
+                      "testy WWW – tylko podanych nazw.")
         ver = scan.get("app_version") or "przed 0.9.0"
         sub += f"\nWykonano w NetAudit {ver}" + ("" if ver == na.VERSION else f" (obecnie zainstalowana: {na.VERSION})") + "."
         self.l_sub.set_text(sub)
@@ -1804,7 +1804,7 @@ class MainWindow(Gtk.ApplicationWindow):
             fs = by_ip.get(h["ip"], [])
             worst = min((na.SEV_RANK[f["sev"]] for f in fs), default=None)
             osg = f"{h['os'][0][0]} ({h['os'][0][1]}%)" if h.get("os") else ""
-            it = self.h_store.append(None, [h["ip"], h.get("hostname") or "", h.get("vendor") or "", osg,
+            it = self.h_store.append(None, [h["ip"], na.host_label(h), h.get("vendor") or "", osg,
                                             str(len(fs)) if fs else "",
                                             SEV_COLOR[na.SEV[worst]] if worst is not None else "#000",
                                             worst is not None, ipkey(h["ip"])])
