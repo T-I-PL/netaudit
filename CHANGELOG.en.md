@@ -8,7 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
-## [0.26.0] - 2026-12-23
+## [0.26.0] - 2026-12-24
 
 **New application look and adjustable columns.**
 

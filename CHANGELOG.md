@@ -8,7 +8,7 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
-## [0.26.0] - 2026-12-23
+## [0.26.0] - 2026-12-24
 
 **Nowy wygląd aplikacji i regulowane kolumny.**
 
