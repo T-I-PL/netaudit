@@ -8,6 +8,14 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-24
+
+**Czytelniejsza nazwa opcji o nowych subdomenach.**
+
+### Zmieniono
+
+- Opcja „Pilnuj subdomen” w ustawieniach skanu nazywa się teraz „Powiadamiaj o nowych subdomenach”. Działa tak samo i zapisane profile się nie zmieniają. Podpowiedź po najechaniu myszą wyjaśnia, że nowe nazwy nie są skanowane ani dopisywane do zakładki „Domeny”.
+
 ## [0.27.0] - 2026-12-24
 
 **Skan subdomen z listy.**

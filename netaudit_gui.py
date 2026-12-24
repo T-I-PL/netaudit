@@ -654,10 +654,11 @@ class MainWindow(Gtk.ApplicationWindow):
             "wychodzi. To lekki test aktywny: uruchamiaj go tylko dla swoich serwerów. Wielu dostawców internetu "
             "blokuje wychodzący port 25 – wtedy wynik będzie „nieosiągalny”.")
         mb.pack_start(self.k_mail_relay, False, False, 0)
-        self.k_sub = Gtk.CheckButton(label="Pilnuj subdomen")
+        self.k_sub = Gtk.CheckButton(label="Powiadamiaj o nowych subdomenach")
         self.k_sub.set_tooltip_text(
-            "Przy każdym skanie sprawdza listę subdomen: zgłasza nowe nazwy i porzucone rekordy CNAME. Nowych nazw "
-            "nie skanuje, więc wyniki kolejnych skanów da się porównać. Kilkaset zapytań DNS.")
+            "Przy każdym skanie sprawdza, czy w domenie są nowe subdomeny, i pokazuje je w wynikach. Zgłasza też "
+            "porzucone rekordy CNAME. Nowych nazw nie skanuje i nie dopisuje do zakładki „Domeny”. Żeby je przeskanować, "
+            "wyszukaj je w „Domenach” i przenieś do skanu. Pierwszy skan tylko zapamiętuje obecne nazwy.")
         self.k_sub.connect("toggled", lambda *_: self.update_form_sensitivity())
         mb.pack_start(self.k_sub, False, False, 0)
         gs = Gtk.Grid(column_spacing=8, row_spacing=6, margin_start=26)
@@ -1184,7 +1185,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 raise ValueError("Szukanie subdomen wymaga biblioteki dnspython. Zainstaluj ją poleceniem:\n\n"
                                  "sudo apt install python3-dnspython\n\nalbo uruchom ponownie install.sh.")
             if bad or not watched:
-                raise ValueError("Pilnowanie subdomen: wpisz domenę, np. example.com.")
+                raise ValueError("Powiadamianie o nowych subdomenach: wpisz domenę, np. example.com.")
         for t in targets + exclude:
             if not TARGET_RX.match(t):
                 raise ValueError(f"Niepoprawny adres: „{t}”. Dozwolone są adresy IP, zakresy (10.0.0.1-50), "

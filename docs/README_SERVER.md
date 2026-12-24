@@ -68,7 +68,7 @@ Opcje `subdomains`:
 - `--import PLIK`: plik strefy (BIND) albo zwykła lista nazw;
 - `--ct`: zapytaj też crt.sh o wystawione certyfikaty; nazwa domeny trafia do zewnętrznego serwisu;
 - `--dns-server ADRES…`: serwer DNS zamiast systemowego;
-- `--save-profile NAZWA`: zapisz nazwy z Twoich adresów jako profil skanu, który pilnuje też nowych subdomen; z `--full-tests NAZWA…` wskażesz, które mają mieć testssl i nuclei;
+- `--save-profile NAZWA`: zapisz nazwy z Twoich adresów jako profil skanu, który powiadamia też o nowych subdomenach; z `--full-tests NAZWA…` wskażesz, które mają mieć testssl i nuclei;
 - `--json`: wynik jako JSON.
 
 Przykład: lista, zapis profilu i cotygodniowy skan:
@@ -148,7 +148,7 @@ Polecenie dostaje zmienne środowiskowe:
 | `NETAUDIT_NEW`, `NETAUDIT_RESOLVED` | liczba nowych / rozwiązanych znalezisk |
 | `NETAUDIT_NEW_IMPORTANT` | nowe znaleziska krytyczne i wysokie |
 | `NETAUDIT_CRITICAL`, `NETAUDIT_HIGH` | wszystkie krytyczne / wysokie w tym skanie |
-| `NETAUDIT_NEW_SUBDOMAINS` | liczba nowych subdomen (profil z pilnowaniem subdomen) |
+| `NETAUDIT_NEW_SUBDOMAINS` | liczba nowych subdomen (profil z powiadamianiem o nowych subdomenach) |
 | `NETAUDIT_CHANGED` | 1, gdy coś się zmieniło |
 
 Przykłady:

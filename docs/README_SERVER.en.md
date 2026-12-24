@@ -68,7 +68,7 @@ Scans need root (UDP for SNMP/IPMI and OS detection), so run the commands with `
 - `--import FILE`: zone file (BIND) or a plain list of names;
 - `--ct`: also ask crt.sh for issued certificates; the domain name is sent to an external service;
 - `--dns-server ADDRESS…`: DNS server instead of the system one;
-- `--save-profile NAME`: save the names on your addresses as a scan profile that also watches for new subdomains; add `--full-tests NAME…` to choose which ones get testssl and nuclei;
+- `--save-profile NAME`: save the names on your addresses as a scan profile that also reports new subdomains; add `--full-tests NAME…` to choose which ones get testssl and nuclei;
 - `--json`: output as JSON.
 
 Example: list, saved profile and a weekly scan:
@@ -148,7 +148,7 @@ The command receives environment variables:
 | `NETAUDIT_NEW`, `NETAUDIT_RESOLVED` | number of new / resolved findings |
 | `NETAUDIT_NEW_IMPORTANT` | new critical and high findings |
 | `NETAUDIT_CRITICAL`, `NETAUDIT_HIGH` | all critical / high findings in this scan |
-| `NETAUDIT_NEW_SUBDOMAINS` | number of new subdomains (profile that watches subdomains) |
+| `NETAUDIT_NEW_SUBDOMAINS` | number of new subdomains (profile that reports new subdomains) |
 | `NETAUDIT_CHANGED` | 1 when something changed |
 
 Examples:

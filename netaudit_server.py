@@ -811,7 +811,7 @@ def main():
                    help="zapytaj też crt.sh o certyfikaty (wysyła nazwę domeny na zewnątrz)")
     s.add_argument("--dns-server", nargs="+", metavar="ADRES", help="serwer DNS (domyślnie systemowy)")
     s.add_argument("--save-profile", metavar="NAZWA",
-                   help="zapisz nazwy z Twoich adresów jako profil skanu, który pilnuje też nowych subdomen")
+                   help="zapisz nazwy z Twoich adresów jako profil skanu, który powiadamia też o nowych subdomenach")
     s.add_argument("--full-tests", nargs="+", metavar="CEL", help="z --save-profile: testssl i nuclei tylko dla tych nazw")
     s.add_argument("--json", action="store_true", help="wynik jako JSON")
     s.set_defaults(fn=cmd_subdomains)
