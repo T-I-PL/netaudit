@@ -105,6 +105,7 @@ Kod to na razie płaski zestaw modułów (refaktor na pakiet jest zaplanowany).
 | `netaudit_external.py` | Integracja testssl.sh i nuclei |
 | `netaudit_report.py` | Raport HTML, instrukcje naprawy i weryfikacji |
 | `netaudit_brand.py` | Logo jako SVG w kodzie (raport HTML, GUI); pliki do README i ikona aplikacji są w `docs/assets/` |
+| `netaudit_style.py` | Wygląd aplikacji okienkowej: kolory, CSS dla GTK, zapamiętany układ kolumn |
 | `netaudit_i18n.py`, `lang_en.json` | Tłumaczenia (polskie napisy są kluczami) |
 
 Sprawdzenie lokalne:
