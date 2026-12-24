@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 
 APP_DIR = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, APP_DIR)
@@ -117,6 +118,7 @@ BASE_PARAMS = {
     "public": True, "ipv6": False, "shodan": False, "tls": "nmap", "http": False, "wp": False,
     "nuclei": "off", "nuclei_sev": "low", "nuclei_login": False, "script_timeout": "5m", "redact": True,
     "mail": False, "mail_domains": [], "mail_relay": False, "dkim_selectors": [],
+    "full_names": None, "subdomains": [], "subdomains_ct": False,
 }
 
 
@@ -149,6 +151,16 @@ def check_params(p):
     for t in p["targets"] + p["exclude"]:
         if not re.match(r"^[A-Za-z0-9][A-Za-z0-9.\-:/]*$", t):
             raise ValueError(f"Niepoprawny cel: {t}")
+    unknown = core.unknown_full_names(p)
+    if unknown:
+        raise ValueError(f"Pełne testy: „{V(unknown[0])}” nie ma na liście celów.")
+    if p.get("subdomains"):
+        if not md.HAVE_DNS:
+            raise ValueError("Szukanie subdomen wymaga biblioteki dnspython. Instalacja: apt install python3-dnspython")
+        doms, bad = md.parse_domains(p["subdomains"])
+        if bad:
+            raise ValueError(f"Niepoprawna domena: {bad[0]}")
+        p["subdomains"] = doms
     if p.get("tls") == "testssl" and not ext.testssl_path():
         warn.append("Brak testssl.sh – test TLS wykonany podstawowo (nmap). Instalacja: apt install testssl.sh")
         p["tls"] = "nmap"
@@ -206,19 +218,19 @@ def changes(scan, prev):
     res = scan.get("resolved", [])
     if not prev:
         return {"first": True, "new": [], "resolved": [], "ports_open": [], "ports_closed": [],
-                "versions": [], "hosts_new": [], "hosts_gone": []}
+                "versions": [], "hosts_new": [], "hosts_gone": [], "subdomains": []}
     a, b = port_set(prev), port_set(scan)
     ha, hb = {h["ip"] for h in prev["hosts"]}, {h["ip"] for h in scan["hosts"]}
     return {"first": False, "new": new, "resolved": res,
             "ports_open": sorted(k for k in b if k not in a),
             "ports_closed": sorted(k for k in a if k not in b),
             "versions": sorted((k, a[k], b[k]) for k in b if k in a and a[k] and b[k] and a[k] != b[k]),
-            "hosts_new": sorted(hb - ha, key=core.ipkey), "hosts_gone": sorted(ha - hb, key=core.ipkey)}
+            "subdomains": core.new_subdomains(scan), "hosts_new": sorted(hb - ha, key=core.ipkey), "hosts_gone": sorted(ha - hb, key=core.ipkey)}
 
 
 def has_changes(ch):
     return any(ch[k] for k in ("new", "resolved", "ports_open", "ports_closed", "versions", "hosts_new",
-                               "hosts_gone"))
+                               "hosts_gone", "subdomains"))
 
 
 def summary_text(scan, ch, paths):
@@ -257,6 +269,8 @@ def summary_text(scan, ch, paths):
         block("Zmienione wersje usług", [V(f"{ip} {pt}: {o} → {n}") for (ip, pt), o, n in ch["versions"]])
         block("Nowe hosty", [V(x) for x in ch["hosts_new"]])
         block("Hosty, które zniknęły", [V(x) for x in ch["hosts_gone"]])
+        block("Nowe subdomeny, jeszcze nieskanowane",
+              [f"{V(n['name'])} {', '.join(n['addrs']) or '–'} ({sd.STATUS[n['status']]})" for n in ch["subdomains"]])
     L.append("")
     L.append("Raport: " + V(", ".join(paths)))
     return "\n".join(L) + "\n"
@@ -305,6 +319,7 @@ def run_hook(scan, ch, base, paths, summary):
     env = dict(os.environ, NETAUDIT_SCAN_ID=scan["id"], NETAUDIT_NAME=scan.get("name") or "",
                NETAUDIT_REPORT=paths[0], NETAUDIT_REPORT_DIR=base, NETAUDIT_SUMMARY=summary,
                NETAUDIT_NEW=str(len(ch["new"])), NETAUDIT_RESOLVED=str(len(ch["resolved"])),
+               NETAUDIT_NEW_SUBDOMAINS=str(len(ch["subdomains"])),
                NETAUDIT_CHANGED="1" if has_changes(ch) else "0",
                NETAUDIT_CRITICAL=str(c["KRYTYCZNE"]), NETAUDIT_HIGH=str(c["WYSOKIE"]),
                NETAUDIT_NEW_IMPORTANT=str(sum(1 for f in ch["new"] if f["sev"] in ("KRYTYCZNE", "WYSOKIE"))))
@@ -349,6 +364,12 @@ def cmd_scan(a):
         params["mail_relay"] = True
     if a.dkim_selector:
         params["dkim_selectors"] = a.dkim_selector
+    if a.full_tests:
+        use_full_tests(params, a.full_tests)
+    if a.subdomains:
+        params["subdomains"] = a.subdomains
+    if a.subdomains_ct:
+        params["subdomains_ct"] = True
     for k in ("ports", "timing"):
         if getattr(a, k):
             params[k] = getattr(a, k)
@@ -419,6 +440,38 @@ def cmd_scan(a):
     return 0
 
 
+def use_full_tests(params, names):
+    """testssl and nuclei for the given names only; a chosen nuclei profile stays as it is."""
+    params.update(full_names=names, tls="testssl")
+    if params.get("nuclei", "off") == "off":
+        params["nuclei"] = "quick"
+
+
+def save_domain_profile(a, res):
+    """Profile with the names on the user's own addresses. New names are reported later, not added."""
+    names = [r["name"] for r in res["rows"] if r["status"] == "own"]
+    if not names:
+        raise ValueError("Żadna nazwa nie prowadzi na Twoje adresy, więc nie ma czego zapisać. Podaj je opcją --own.")
+    if find_profile(a.save_profile):
+        raise ValueError(f"Profil „{V(a.save_profile)}” już istnieje. Podaj inną nazwę albo usuń go: "
+                         "netaudit-server profile-delete")
+    params = {"name": a.save_profile, "targets": names, "subdomains": [res["domain"]], "subdomains_ct": a.ct}
+    if a.dns_server:
+        params.update(dns="server", dns_server=",".join(a.dns_server))
+    if a.full_tests:
+        use_full_tests(params, a.full_tests)
+        unknown = core.unknown_full_names(params)
+        if unknown:
+            raise ValueError(f"Pełne testy: „{V(unknown[0])}” nie ma na liście celów.")
+    core.save_profiles([*core.load_profiles(), {"id": uuid.uuid4().hex[:10], "name": a.save_profile, "category": "",
+                                                "params": params}])
+    addrs = {ip for r in res["rows"] if r["status"] == "own" for ip in r["addrs"]}
+    minutes = core.estimate_minutes(len(addrs), len(names), len(a.full_tests or []), bool(ext.testssl_path()),
+                                    bool(ext.nuclei_path()))
+    out(f"Zapisano profil: {V(a.save_profile)} (nazwy: {len(names)}, szacowany czas skanu: ok. "
+        f"{core.fmt_minutes(minutes)})", err=True)
+
+
 def cmd_subdomains(a):
     """List of subdomains with their addresses and owners. Nothing is scanned."""
     if not md.HAVE_DNS:
@@ -442,6 +495,11 @@ def cmd_subdomains(a):
     except (OSError, ValueError) as e:
         raise SystemExit("[!] " + T(str(e)))
     sd.remember(core.DOMAINS, res)
+    if a.save_profile:
+        try:
+            save_domain_profile(a, res)
+        except ValueError as e:
+            raise SystemExit("[!] " + T(str(e)))
     if a.json:
         print(json.dumps(res, ensure_ascii=False, indent=2).replace("\ue000", "").replace("\ue001", ""))
         return 0
@@ -498,7 +556,7 @@ def cmd_profile_import(a):
             it = {"name": it.get("name") or " ".join(it.get("targets", [])), "params": it}
         if not it.get("name"):
             continue
-        it.setdefault("id", __import__("uuid").uuid4().hex[:10])
+        it.setdefault("id", uuid.uuid4().hex[:10])
         it.setdefault("category", "")
         ex = next((p for p in cur if p.get("id") == it["id"] or p["name"].lower() == it["name"].lower()), None)
         if ex:
@@ -735,6 +793,12 @@ def main():
                    help="z --mail: także test open relay (rozmowa SMTP przerywana przed wysłaniem treści)")
     s.add_argument("--dkim-selector", nargs="+", metavar="SELEKTOR",
                    help="z --mail: dodatkowe selektory DKIM do sprawdzenia")
+    s.add_argument("--full-tests", nargs="+", metavar="CEL",
+                   help="testssl i nuclei tylko dla tych celów (pozostałe dostają testy podstawowe)")
+    s.add_argument("--subdomains", nargs="+", metavar="DOMENA",
+                   help="sprawdź też subdomeny domeny i powiadom o nowych (bez ich skanowania)")
+    s.add_argument("--subdomains-ct", action="store_true",
+                   help="z --subdomains: pytaj też crt.sh (wysyła nazwę domeny na zewnątrz)")
     s.add_argument("-v", "--verbose", action="store_true", help="pełny log nmapa na ekranie")
     s.set_defaults(fn=cmd_scan)
 
@@ -746,6 +810,9 @@ def main():
     s.add_argument("--ct", action="store_true",
                    help="zapytaj też crt.sh o certyfikaty (wysyła nazwę domeny na zewnątrz)")
     s.add_argument("--dns-server", nargs="+", metavar="ADRES", help="serwer DNS (domyślnie systemowy)")
+    s.add_argument("--save-profile", metavar="NAZWA",
+                   help="zapisz nazwy z Twoich adresów jako profil skanu, który pilnuje też nowych subdomen")
+    s.add_argument("--full-tests", nargs="+", metavar="CEL", help="z --save-profile: testssl i nuclei tylko dla tych nazw")
     s.add_argument("--json", action="store_true", help="wynik jako JSON")
     s.set_defaults(fn=cmd_subdomains)
 

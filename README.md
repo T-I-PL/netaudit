@@ -33,7 +33,7 @@ The UI, reports and all texts are available in **Polish and English**.
 - CVE matching against a **local** database (NVD JSON 2.0 + CISA KEV + EPSS + endoflife.date) – the scanned network is never sent to third-party services.
 - Web exposure: directory listing, exposed config files, backups, dumps, `.git`, secrets in client-side JS/HTML, outdated JS libraries.
 - TLS via nmap or [testssl.sh](https://testssl.sh/), optional [nuclei](https://github.com/projectdiscovery/nuclei).
-- Subdomain search: your own list or zone file, common names, AXFR, certificates from earlier scans and crt.sh (off by default, because it sends the domain name outside). Shows whose server a name points to and highlights abandoned names.
+- Subdomain search: your own list or zone file, common names, AXFR, certificates from earlier scans and crt.sh (off by default, because it sends the domain name outside). Shows whose server a name points to and highlights abandoned names. Scan from the list: long tests only for chosen names, notification about new subdomains.
 - Domain mail and DNS (optional module): SPF, DMARC, DKIM (common selectors), zone transfer (AXFR), open resolver and – behind a separate switch – an open relay test that stops before sending any message.
 - Severity adjusted to the scan context (`auto`, `internet`, `lan`).
 

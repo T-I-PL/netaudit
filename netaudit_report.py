@@ -29,6 +29,12 @@ def pl(n, one, few, many):
 
 # (regex na tytuł problemu, dlaczego to ważne, jak naprawić) — teksty są stałymi, mogą zawierać <code>
 FIXES = [
+    # --- subdomeny (moduł netaudit_subdomains)
+    (r"^DNS: porzucona subdomena",
+     "Nazwa w Twojej domenie wskazuje na usługę lub adres, którego już nie ma. Gdy docelową nazwę może zarejestrować "
+     "ktoś obcy, pokaże pod Twoją subdomeną własną stronę, a nawet wystawi dla niej prawidłowy certyfikat.",
+     "Usuń rekord CNAME z DNS, jeśli usługa nie jest już używana. Jeśli jest potrzebna, popraw cel albo przywróć "
+     "usługę u dostawcy. Przy wyłączaniu usług usuwaj najpierw wpis w DNS, a dopiero potem samą usługę."),
     # --- poczta i DNS domeny (moduł netaudit_maildns)
     (r"^Poczta: brak rekordu SPF",
      "SPF to lista serwerów, które mogą wysyłać pocztę z Twojej domeny. Bez niej serwery odbiorców nie odróżnią "
@@ -756,6 +762,12 @@ def build_html(findings, hosts, meta, extra_html=""):
                    f"<div class='cols'><div><h3>Nowe ({len(new_f)})</h3>{mini(new_f, 'Brak nowych problemów.')}</div>"
                    f"<div><h3>Rozwiązane ({len(res_f)})</h3>{mini(res_f, 'Nic nie zostało jeszcze naprawione.')}</div>"
                    f"</div></section>")
+
+    if meta.get("new_subdomains"):
+        changes += ("<section><h2>Nowe subdomeny</h2><p class='mut lead'>Pojawiły się od poprzedniego skanu. "
+                    "Nie zostały przeskanowane: dopisz je do celów, jeśli mają być sprawdzane.</p><ul class='flist'>"
+                    + "".join(f"<li><span>{NT(E(n['name']))} <small class='mut'>{E(', '.join(n['addrs']) or '–')}"
+                              f"</small></span></li>" for n in meta["new_subdomains"]) + "</ul></section>")
 
     vclass = f"v{SEV_RANK[worst]}" if worst else "vok"
     unmasked = ("" if meta.get("redact", True) else

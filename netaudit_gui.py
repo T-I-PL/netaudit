@@ -605,6 +605,14 @@ class MainWindow(Gtk.ApplicationWindow):
         self.l_nuclei_tool = small("nuclei nie jest zainstalowany – uruchom ponownie <tt>install.sh</tt> "
                                    "i wybierz instalację nucleia.", warn=True)
         wb.pack_start(self.l_nuclei_tool, False, False, 0)
+        g3 = Gtk.Grid(column_spacing=8, row_spacing=6, margin_top=4)
+        self.e_full = Gtk.Entry(placeholder_text="puste = wszystkie cele")
+        self.e_full.set_tooltip_text("Nazwy lub adresy z pola „Cele”, dla których mają działać testssl.sh i nuclei. "
+                                     "To najdłuższe testy. Pozostałe cele dostają podstawowy test TLS.")
+        self.e_full.set_hexpand(True)
+        g3.attach(Gtk.Label(label="Pełne testy tylko dla", xalign=1), 0, 0, 1, 1)
+        g3.attach(self.e_full, 1, 0, 1, 1)
+        wb.pack_start(g3, False, False, 0)
         note = small("Testy WWW wysyłają wiele zapytań – uruchamiaj je tylko na swoich serwerach. "
                      "Na serwerze z fail2ban/CrowdSec dodaj swój adres do wyjątków.")
         note.set_no_show_all(False)
@@ -646,6 +654,22 @@ class MainWindow(Gtk.ApplicationWindow):
             "wychodzi. To lekki test aktywny: uruchamiaj go tylko dla swoich serwerów. Wielu dostawców internetu "
             "blokuje wychodzący port 25 – wtedy wynik będzie „nieosiągalny”.")
         mb.pack_start(self.k_mail_relay, False, False, 0)
+        self.k_sub = Gtk.CheckButton(label="Pilnuj subdomen")
+        self.k_sub.set_tooltip_text(
+            "Przy każdym skanie sprawdza listę subdomen: zgłasza nowe nazwy i porzucone rekordy CNAME. Nowych nazw "
+            "nie skanuje, więc wyniki kolejnych skanów da się porównać. Kilkaset zapytań DNS.")
+        self.k_sub.connect("toggled", lambda *_: self.update_form_sensitivity())
+        mb.pack_start(self.k_sub, False, False, 0)
+        gs = Gtk.Grid(column_spacing=8, row_spacing=6, margin_start=26)
+        self.e_sub = Gtk.Entry(placeholder_text="np. example.com")
+        self.e_sub.set_hexpand(True)
+        gs.attach(Gtk.Label(label="Domeny", xalign=1), 0, 0, 1, 1)
+        gs.attach(self.e_sub, 1, 0, 1, 1)
+        mb.pack_start(gs, False, False, 0)
+        self.k_sub_ct = Gtk.CheckButton(label="Pytaj też crt.sh (wysyła nazwę domeny na zewnątrz)", margin_start=26)
+        self.k_sub_ct.set_tooltip_text("Publiczny rejestr wystawionych certyfikatów. Serwis crt.sh zobaczy nazwę domeny "
+                                       "i Twój adres IP przy każdym skanie.")
+        mb.pack_start(self.k_sub_ct, False, False, 0)
         exp.add(mb)
         self.mail_exp = exp
         return exp
@@ -676,6 +700,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.c_nuclei.set_active_id(s.get("nuclei", "off"))
         self.c_nsev.set_active_id(s.get("nuclei_sev", "low"))
         self.k_nlogin.set_active(s.get("nuclei_login", False))
+        self.e_full.set_text(", ".join(s.get("full_names") or []))
         if any(s.get(k) for k in ("http", "wp", "ipv6")) or s.get("tls", "none") != "none" \
                 or s.get("nuclei", "off") != "off":
             self.web_exp.set_expanded(True)
@@ -683,7 +708,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self.e_mail_domains.set_text(", ".join(s.get("mail_domains", [])))
         self.e_dkim.set_text(", ".join(s.get("dkim_selectors", [])))
         self.k_mail_relay.set_active(s.get("mail_relay", False))
-        self.mail_exp.set_expanded(bool(s.get("mail")))
+        self.k_sub.set_active(bool(s.get("subdomains")))
+        self.e_sub.set_text(", ".join(s.get("subdomains") or []))
+        self.k_sub_ct.set_active(s.get("subdomains_ct", False))
+        self.mail_exp.set_expanded(bool(s.get("mail") or s.get("subdomains")))
         self.e_dns.set_text(s.get("dns_server", ""))
         self.s_cvss.set_value(s.get("min_cvss", 7.0))
 
@@ -693,11 +721,14 @@ class MainWindow(Gtk.ApplicationWindow):
                   self.c_stmo, self.profiles, self.b_pdel, self.b_fav):
             w.set_sensitive(not running)
         for w in (self.c_context, self.k_ipv6, self.c_tls, self.k_http, self.k_wp, self.c_nuclei, self.k_fp,
-                  self.k_shodan, self.k_exp, self.k_redact, self.k_mail):
+                  self.k_shodan, self.k_exp, self.k_redact, self.k_mail, self.k_sub):
             w.set_sensitive(not running)
         for w in (self.e_mail_domains, self.e_dkim, self.k_mail_relay):
             w.set_sensitive(self.k_mail.get_active() and not running)
+        for w in (self.e_sub, self.k_sub_ct):
+            w.set_sensitive(self.k_sub.get_active() and not running)
         nuc = self.c_nuclei.get_active_id() or "off"
+        self.e_full.set_sensitive((nuc != "off" or self.c_tls.get_active_id() == "testssl") and not running)
         self.c_nsev.set_sensitive(nuc != "off" and not running)
         self.k_nlogin.set_sensitive(nuc != "off" and not running)
         self.l_tls_tool.set_visible(self.c_tls.get_active_id() == "testssl" and not ext.testssl_path())
@@ -1145,8 +1176,15 @@ class MainWindow(Gtk.ApplicationWindow):
             raise ValueError("Moduł poczty i DNS: wpisz domenę (np. firma.pl) w polu „Domeny” albo w polu „Cele”.")
         if not targets and not (mail and mail_domains):
             raise ValueError("Podaj co najmniej jeden adres, zakres lub podsieć do przeskanowania.")
-        if len(targets) > 64:
-            raise ValueError("Za dużo celów naraz (maksymalnie 64 pozycje).")
+        if len(targets) > core.MAX_TARGETS:
+            raise ValueError(f"Za dużo celów naraz (maksymalnie {core.MAX_TARGETS}).")
+        watched, bad = md.parse_domains(self.e_sub.get_text())
+        if self.k_sub.get_active():
+            if not md.HAVE_DNS:
+                raise ValueError("Szukanie subdomen wymaga biblioteki dnspython. Zainstaluj ją poleceniem:\n\n"
+                                 "sudo apt install python3-dnspython\n\nalbo uruchom ponownie install.sh.")
+            if bad or not watched:
+                raise ValueError("Pilnowanie subdomen: wpisz domenę, np. example.com.")
         for t in targets + exclude:
             if not TARGET_RX.match(t):
                 raise ValueError(f"Niepoprawny adres: „{t}”. Dozwolone są adresy IP, zakresy (10.0.0.1-50), "
@@ -1169,6 +1207,12 @@ class MainWindow(Gtk.ApplicationWindow):
         if nuc != "off" and not ext.nuclei_path():
             raise ValueError("Nuclei nie jest zainstalowany. Uruchom ponownie install.sh i wybierz "
                              "instalację nucleia albo wyłącz tę opcję.")
+        full = [t for t in re.split(r"[\s,;]+", self.e_full.get_text().strip()) if t] or None
+        if tls != "testssl" and nuc == "off":
+            full = None
+        unknown = core.unknown_full_names({"targets": targets, "full_names": full})
+        if unknown:
+            raise ValueError(f"Pełne testy: „{NT(unknown[0])}” nie ma w polu „Cele”.")
         dns, dns_server = self.c_dns.get_active_id() or "system", self.e_dns.get_text().replace(" ", "")
         if dns == "server" and not DNS_RX.match(dns_server):
             raise ValueError("Wpisz adres IP serwera DNS, np. 192.168.10.5.")
@@ -1189,7 +1233,9 @@ class MainWindow(Gtk.ApplicationWindow):
                 "cve_source": cve_source, "cve": cve_source == "local", "vulners": cve_source == "vulners",
                 "min_cvss": self.s_cvss.get_value(),
                 "mail": mail, "mail_domains": mail_domains, "dkim_selectors": dkim,
-                "mail_relay": mail and self.k_mail_relay.get_active()}
+                "mail_relay": mail and self.k_mail_relay.get_active(), "full_names": full,
+                "subdomains": watched if self.k_sub.get_active() else [],
+                "subdomains_ct": self.k_sub.get_active() and self.k_sub_ct.get_active()}
 
     def on_start(self):
         if self.job:
@@ -1222,9 +1268,10 @@ class MainWindow(Gtk.ApplicationWindow):
     def confirm_web_on_networks(self, params):
         """Testy WWW na całej podsieci potrafią trwać godzinami (drukarki, kamery, panele urządzeń
         odpowiadają wolno) – pytamy przed startem. Zwraca parametry do użycia albo None (anuluj)."""
+        everywhere = params.get("full_names") is None
         web = [n for n, on in [("HTTP", params.get("http")), ("WordPress", params.get("wp")),
-                               ("testssl.sh", params.get("tls") == "testssl"),
-                               ("nuclei", params.get("nuclei", "off") != "off")] if on]
+                               ("testssl.sh", everywhere and params.get("tls") == "testssl"),
+                               ("nuclei", everywhere and params.get("nuclei", "off") != "off")] if on]
         wide = self.wide_targets(params["targets"])
         if not web or not wide:
             return params
@@ -1390,9 +1437,10 @@ class MainWindow(Gtk.ApplicationWindow):
         # zostawały na poprzednio otwartym (starym) skanie
         self.show_scan(scan)
         crit = sum(1 for f in scan["findings"] if na.SEV_RANK[f["sev"]] <= 1)
+        subs = core.new_subdomains(scan)
         self.notify("Skan zakończony",
                     f"{hosts_pl(len(scan['hosts']))}, znaleziska: {len(scan['findings'])} "
-                    f"(krytyczne i wysokie: {crit})")
+                    f"(krytyczne i wysokie: {crit})" + (f". Nowe subdomeny: {len(subs)}" if subs else ""))
         return False
 
     def notify(self, title, body):
@@ -1472,13 +1520,16 @@ class MainWindow(Gtk.ApplicationWindow):
         self.d_bar.set_no_show_all(True)
         box.pack_start(self.d_bar, False, False, 0)
 
-        # selected, can be selected, name, addresses, status text, colour, sources, note, status key, tooltip
-        self.d_store = Gtk.ListStore(bool, bool, str, str, str, str, str, str, str, str)
+        # selected, can be selected, name, addresses, status text, colour, sources, note, status key, tooltip, full tests
+        self.d_store = Gtk.ListStore(bool, bool, str, str, str, str, str, str, str, str, bool)
         view = Gtk.TreeView(model=self.d_store)
         view.set_search_column(2)
         r = Gtk.CellRendererToggle()
         r.connect("toggled", self.on_domain_toggle)
         view.append_column(Gtk.TreeViewColumn("Skanuj", r, active=0, activatable=1, sensitive=1))
+        r = Gtk.CellRendererToggle()
+        r.connect("toggled", self.on_domain_full)
+        view.append_column(Gtk.TreeViewColumn("Pełne testy", r, active=10, activatable=1, sensitive=1))
         for title, idx, width in [("Nazwa", 2, 230), ("Adres IP", 3, 190), ("Czyj", 4, 130), ("Skąd wiemy", 6, 210),
                                   ("Uwagi", 7, 260)]:
             r = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
@@ -1490,7 +1541,7 @@ class MainWindow(Gtk.ApplicationWindow):
             c.set_sort_column_id(idx)
             c.set_expand(idx == 7)
             view.append_column(c)
-        self.setup_columns(view, "domains", ["scan", "name", "ip", "owner", "sources", "note"], mono=("name", "ip"))
+        self.setup_columns(view, "domains", ["scan", "full", "name", "ip", "owner", "sources", "note"], mono=("name", "ip"))
         view.set_tooltip_column(9)
         view.get_selection().set_mode(Gtk.SelectionMode.MULTIPLE)
         view.connect("button-press-event", self.on_domain_click)
@@ -1506,11 +1557,14 @@ class MainWindow(Gtk.ApplicationWindow):
         box.pack_start(self.d_warn, False, False, 0)
         bottom = Gtk.Box(spacing=10)
         self.d_sel = Gtk.Label(xalign=0)
+        self.d_sel.set_tooltip_text(
+            "Szacunek: porty 3 min na adres IP, strona WWW pół minuty na nazwę, testssl 2 min i nuclei 5 min na nazwę "
+            "z zaznaczonymi pełnymi testami. Prawdziwy czas zależy od serwerów.")
         bottom.pack_start(self.d_sel, True, True, 0)
         self.d_move = Gtk.Button(label="Przenieś do skanu", sensitive=False)
         self.d_move.get_style_context().add_class("suggested-action")
-        self.d_move.set_tooltip_text("Wpisuje zaznaczone nazwy w pole „Cele” w zakładce „Skanowanie”. "
-                                     "Skan uruchamiasz tam sam.")
+        self.d_move.set_tooltip_text("Wpisuje zaznaczone nazwy w pole „Cele” w zakładce „Skanowanie” i włącza tam testssl "
+                                     "oraz nuclei tylko dla nazw z kolumny „Pełne testy”. Skan uruchamiasz tam sam.")
         self.d_move.connect("clicked", self.on_domain_move)
         bottom.pack_start(self.d_move, False, False, 0)
         box.pack_start(bottom, False, False, 0)
@@ -1607,15 +1661,17 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def show_domain_rows(self):
         """Fills the table. The user's own ticks stay, unless the owner of the name has changed."""
-        before = {r[2]: (r[0], r[8]) for r in self.d_store}
+        before = {r[2]: (r[0], r[8], r[10]) for r in self.d_store}
         self.d_store.clear()
         for r in self.d_res["rows"]:
             note = "; ".join(x for x in (T(r["note"]), T(f"nowa od {r['first']}") if r["new"] else "") if x)
-            ticked, status = before.get(r["name"], (False, None))
-            self.d_store.append([ticked if status == r["status"] else r["status"] == "own", bool(r["addrs"]),
+            ticked, status, full = before.get(r["name"], (False, None, False))
+            if status != r["status"]:
+                ticked = r["status"] == "own"
+            self.d_store.append([ticked, bool(r["addrs"]),
                                  r["name"], ", ".join(r["addrs"]) or "–", T(sd.STATUS[r["status"]]),
                                  OWNER_COLOR[r["status"]], ", ".join(T(sd.SOURCES[s]) for s in r["sources"]), note,
-                                 r["status"], GLib.markup_escape_text(note) if note else None])
+                                 r["status"], GLib.markup_escape_text(note) if note else None, ticked and full])
         self.d_sum.set_text(sd.summary(self.d_res["rows"]))
         self.update_domain_selection()
 
@@ -1691,13 +1747,25 @@ class MainWindow(Gtk.ApplicationWindow):
         return True
 
     def on_domain_toggle(self, _r, path):
-        self.d_store[path][0] = not self.d_store[path][0]
+        row = self.d_store[path]
+        row[0] = not row[0]
+        row[10] = row[10] and row[0]
+        self.update_domain_selection()
+
+    def on_domain_full(self, _r, path):
+        row = self.d_store[path]
+        row[10] = not row[10]
+        row[0] = row[0] or row[10]           # full tests only make sense for a scanned name
         self.update_domain_selection()
 
     def update_domain_selection(self):
         rows = [r for r in self.d_store if r[0]]
         ips = {ip for r in rows for ip in r[3].split(", ")}
-        self.d_sel.set_text(f"Zaznaczone nazwy: {len(rows)}, adresy IP: {len(ips)}" if len(self.d_store) else "")
+        full = sum(1 for r in rows if r[10])
+        minutes = core.estimate_minutes(len(ips), len(rows), full, bool(ext.testssl_path()), bool(ext.nuclei_path()))
+        self.d_sel.set_text((f"Zaznaczone nazwy: {len(rows)}, adresy IP: {len(ips)}, pełne testy: {full}"
+                             + (f". Szacowany czas skanu: ok. {core.fmt_minutes(minutes)}" if rows else ""))
+                            if len(self.d_store) else "")
         self.d_move.set_sensitive(bool(rows))
 
     def on_domain_move(self, *_):
@@ -1705,8 +1773,8 @@ class MainWindow(Gtk.ApplicationWindow):
         if self.job:
             self.error("Trwa skan. Poczekaj, aż się skończy, i spróbuj ponownie.")
             return
-        if len(rows) > 64:
-            self.error("Za dużo celów naraz (maksymalnie 64 pozycje).")
+        if len(rows) > core.MAX_TARGETS:
+            self.error(f"Za dużo celów naraz (maksymalnie {core.MAX_TARGETS}).")
             return
         others = [r[2] for r in rows if r[8] == "foreign"]
         if others:
@@ -1729,6 +1797,21 @@ class MainWindow(Gtk.ApplicationWindow):
         self.profiles.unselect_all()
         self.e_name.set_text(self.d_domain.get_text().strip())
         self.e_targets.set_text(" ".join(r[2] for r in rows))
+        full = [r[2] for r in rows if r[10]]
+        self.e_full.set_text(", ".join(full))
+        if full:                             # only the tools that are installed; a chosen nuclei profile stays
+            if ext.testssl_path():
+                self.c_tls.set_active_id("testssl")
+            if ext.nuclei_path() and self.c_nuclei.get_active_id() in (None, "off"):
+                self.c_nuclei.set_active_id("quick")
+        else:                                # an empty list would mean full tests for every name
+            if self.c_tls.get_active_id() == "testssl":
+                self.c_tls.set_active_id("nmap")
+            self.c_nuclei.set_active_id("off")
+        self.web_exp.set_expanded(True)
+        self.k_sub.set_active(True)
+        self.e_sub.set_text(self.d_res["domain"])
+        self.mail_exp.set_expanded(True)
         self.pages.set_visible_child_name("scan")
 
     def build_results_page(self):
@@ -2173,6 +2256,10 @@ class MainWindow(Gtk.ApplicationWindow):
                     f"{n_new} nowych, {len(scan.get('resolved', []))} rozwiązanych")
         else:
             sub += "\nPierwszy skan tych adresów – kolejne będą z nim porównywane."
+        subs = core.new_subdomains(scan)
+        if subs:
+            sub += (f"\nNowe subdomeny, jeszcze nieskanowane ({len(subs)}): "
+                    + NT(", ".join(n["name"] for n in subs[:8])) + ("…" if len(subs) > 8 else ""))
         if not scan.get("privileged"):
             sub += "\nSkan bez uprawnień: bez rozpoznawania systemu i bez UDP."
         pp = scan.get("params", {})
@@ -2197,6 +2284,8 @@ class MainWindow(Gtk.ApplicationWindow):
             extra.append("IPv6")
         if pp.get("mail"):
             extra.append("poczta i DNS" + (" z testem open relay" if pp.get("mail_relay") else ""))
+        if pp.get("subdomains"):
+            extra.append("subdomeny")
         if extra:
             sub += "\nTesty dodatkowe: " + ", ".join(extra) + "."
         if pp.get("exposure", False) and not pp.get("redact", True):

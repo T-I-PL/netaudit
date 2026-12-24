@@ -395,6 +395,27 @@ def summary(rows):
     return f"Nazwy: {len(rows)}" + (" (" + ", ".join(parts) + ")" if parts else "")
 
 
+def dangling_findings(domain, rows):
+    """Findings about names whose CNAME leads to a name that does not exist."""
+    out = []
+    for r in rows:
+        if r["status"] != "dangling":
+            continue
+        name, target = r["name"], r["cnames"][-1]
+        outside = in_domain(target, domain) is None
+        out.append({
+            "ip": name, "hostname": "", "port": "DNS", "sev": "ŚREDNIE" if outside else "NISKIE",
+            "title": "DNS: porzucona subdomena (CNAME donikąd)",
+            "detail": f"Rekord CNAME prowadzi do nazwy {target}, której nie ma w DNS. "
+                      + ("Jeśli ktoś obcy może ją zarejestrować, przejmie tę subdomenę. Program nie sprawdza, "
+                         "czy rejestracja jest możliwa." if outside else
+                         "Ta nazwa należy do Twojej domeny, więc nikt obcy jej nie zarejestruje, ale wpis jest martwy."),
+            "evidence": [{"url": f"CNAME {name}", "kind": "text",
+                          "snippet": "\n".join([*r["cnames"], f"{target}: NXDOMAIN"])}],
+            "verify": [f"dig +noall +comments +answer {name} A"]})
+    return out
+
+
 # ---------------------------------------------------------------------------
 # What was found before (to point out new names)
 # ---------------------------------------------------------------------------
