@@ -179,6 +179,14 @@ def test_nothing_is_own_without_the_address_list(resolver):
     assert not [r for r in search(resolver, own=[])["rows"] if r["status"] == "own"]
 
 
+def test_owner_is_updated_without_a_new_search(resolver):
+    res = search(resolver, own=[])
+    sd.reclassify(res, OWN)
+    fresh = search(resolver)
+    assert [(r["name"], r["status"], r["note"]) for r in res["rows"]] == \
+        [(r["name"], r["status"], r["note"]) for r in fresh["rows"]]
+
+
 def test_own_list_wins_over_a_known_service(resolver):
     assert by_name(search(resolver, own=sd.parse_own("192.0.2.80")))["shop.example.com"]["status"] == "own"
 

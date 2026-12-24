@@ -37,6 +37,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 - “Domains” tab: a list of subdomains with the IP address, whose server it is and where the name comes from. The search does not scan anything. A button moves the selected names to “Targets”.
 - Sources of names: your own list or zone file (BIND), common names looked up in DNS, zone transfer (AXFR), certificates from earlier scans, and crt.sh certificate logs. A crt.sh query sends the domain name outside, so it is off by default.
 - “My addresses” field: only names that point to your addresses are selected automatically. Before moving names on other companies' servers, the program asks for confirmation.
+- A right click on the list copies IP addresses and names, or adds the address to “My addresses”. Ctrl+C copies the IP addresses of the highlighted rows.
 - The list points out abandoned names, i.e. a CNAME to a name that no longer exists, and names that were not there in the previous search.
 - Server edition: the `netaudit-server subdomains DOMAIN` command.
 

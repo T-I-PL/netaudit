@@ -37,6 +37,7 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 - Zakładka „Domeny”: lista subdomen z adresem IP, informacją, czyj to serwer, i źródłem, z którego pochodzi nazwa. Szukanie niczego nie skanuje. Zaznaczone nazwy przenosi się przyciskiem do pola „Cele”.
 - Źródła nazw: własna lista lub plik strefy (BIND), typowe nazwy sprawdzane w DNS, transfer strefy (AXFR), certyfikaty z poprzednich skanów oraz logi certyfikatów crt.sh. Zapytanie do crt.sh wysyła nazwę domeny na zewnątrz, dlatego jest domyślnie wyłączone.
 - Pole „Moje adresy”: zaznaczają się same tylko nazwy, które prowadzą na Twoje adresy. Przed przeniesieniem nazw z serwerów innych firm program pyta o zgodę.
+- Prawy przycisk myszy na liście kopiuje adresy IP i nazwy albo dodaje adres do „Moich adresów”. Ctrl+C kopiuje adresy IP zaznaczonych wierszy.
 - Lista pokazuje porzucone nazwy, czyli CNAME prowadzący do nazwy, której już nie ma, oraz nazwy, których nie było przy poprzednim szukaniu.
 - Edycja serwerowa: polecenie `netaudit-server subdomains DOMENA`.
 

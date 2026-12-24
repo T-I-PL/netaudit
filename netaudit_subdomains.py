@@ -222,6 +222,10 @@ def parse_own(text):
     return out
 
 
+def is_own(ip, own):
+    return any(ipaddress.ip_address(ip) in net for net in own)
+
+
 def provider(cnames):
     for c in cnames:
         for suffixes, label in PROVIDERS:
@@ -245,11 +249,11 @@ def classify(domain, found, own):
     if found["state"] == "empty":
         return "gone", "nazwa jest w DNS, ale nie ma adresu IP"
     ips = [ipaddress.ip_address(a) for a in found["addrs"]]
-    mine = [any(ip in net for net in own) for ip in ips]
+    mine = [is_own(ip, own) for ip in ips]
     if all(mine):
         return "own", ""
     if any(mine):
-        return "check", "część adresów jest spoza Twojej listy"
+        return "check", "część adresów jest spoza listy „Moje adresy”"
     who = provider(cn)
     if who:
         return "foreign", NT(who)
@@ -257,7 +261,20 @@ def classify(domain, found, own):
         return "check", "adres prywatny (sieć wewnętrzna)"
     if cn and in_domain(cn[-1], domain) is None:
         return "check", f"CNAME do {NT(cn[-1])}"
-    return "check", "adres spoza Twojej listy" if own else "uzupełnij pole „Moje adresy”"
+    return "check", "adres spoza listy „Moje adresy”"
+
+
+def reclassify(result, own):
+    """Owner of every name again, after the user changed the list of own addresses. DNS is not asked."""
+    for r in result["rows"]:
+        if r["addrs"]:
+            r["status"], r["note"] = classify(result["domain"], {"state": "ok", "addrs": r["addrs"],
+                                                                 "cnames": r["cnames"]}, own)
+    sort_rows(result["rows"])
+
+
+def sort_rows(rows):
+    rows.sort(key=lambda r: (STATUS_ORDER.index(r["status"]), r["name"]))
 
 
 # ---------------------------------------------------------------------------
@@ -367,7 +384,7 @@ def discover(domain, own=(), sources=("dict", "axfr", "scans"), imported=(), raw
         warn(f"Typowe nazwy, których nie udało się sprawdzić (błąd DNS): {unknown}. Lista może być niepełna.")
     if wildcard_cert[0]:
         warn("Certyfikat typu *.domena nie zdradza nazw, które obejmuje, więc części subdomen może tu nie być.")
-    rows.sort(key=lambda r: (STATUS_ORDER.index(r["status"]), r["name"]))
+    sort_rows(rows)
     return {"domain": domain, "date": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "sources": list(sources),
             "rows": rows, "warnings": warnings}
 
