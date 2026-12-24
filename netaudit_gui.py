@@ -1304,6 +1304,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.d_job = None                    # threading.Event that stops the running search
         self.connect("destroy", lambda *_: self.d_job.set() if self.d_job else None)
         self.d_file = None                   # (file name, text) loaded by the user
+        self.d_res = None                    # result shown in the table
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=16)
 
         top = Gtk.Box(spacing=8)
@@ -1349,10 +1350,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self.d_own = Gtk.Entry(placeholder_text="np. 203.0.113.0/28, 198.51.100.7", width_chars=36)
         self.d_own.set_text(", ".join(load_settings().get("own_addresses", [])))
         self.d_own.set_tooltip_text("Publiczne adresy IP i podsieci Twoich serwerów, także wynajętych w chmurze. "
-                                    "Program je zapamięta.")
+                                    "Program je zapamięta. Enter przelicza listę poniżej.")
+        self.d_own.connect("activate", lambda *_: self.apply_own_addresses(self.d_own.get_text()))
         own.pack_start(self.d_own, False, False, 0)
         note = Gtk.Label(xalign=0)
-        note.set_markup("<small>Tylko nazwy na tych adresach zaznaczają się same. Reszta wymaga Twojej decyzji.</small>")
+        note.set_markup("<small>Wpisz je albo dodaj z tabeli prawym przyciskiem myszy. Tylko nazwy na tych adresach "
+                        "zaznaczają się same.</small>")
         note.get_style_context().add_class("dim-label")
         own.pack_start(note, False, False, 0)
         box.pack_start(own, False, False, 0)
@@ -1385,6 +1388,11 @@ class MainWindow(Gtk.ApplicationWindow):
             c.set_expand(idx == 7)
             view.append_column(c)
         view.set_tooltip_column(9)
+        view.get_selection().set_mode(Gtk.SelectionMode.MULTIPLE)
+        view.connect("button-press-event", self.on_domain_click)
+        view.connect("popup-menu", lambda *_: self.domain_menu(None))
+        view.connect("key-press-event", self.on_domain_key)
+        self.d_view = view
         fr = Gtk.Frame()
         fr.add(self.scrolled(view))
         box.pack_start(fr, True, True, 0)
@@ -1448,6 +1456,7 @@ class MainWindow(Gtk.ApplicationWindow):
         save_settings({"own_addresses": [str(n) for n in own]})
         sources = [k for k, w in self.d_src.items() if w.get_active()]
         stop = self.d_job = threading.Event()
+        self.d_res = None
         self.d_store.clear()
         self.update_domain_selection()
         self.d_warn.hide()
@@ -1483,19 +1492,99 @@ class MainWindow(Gtk.ApplicationWindow):
         self.d_bar.hide()
         self.d_start.set_label("Szukaj subdomen")
         self.d_start.set_sensitive(True)
-        self.d_sum.set_text(err or sd.summary(res["rows"]))
+        self.d_sum.set_text(err or "")
+        self.d_res = res
         if res:
-            for r in res["rows"]:
-                note = "; ".join(x for x in (T(r["note"]), T(f"nowa od {r['first']}") if r["new"] else "") if x)
-                self.d_store.append([r["status"] == "own", bool(r["addrs"]), r["name"], ", ".join(r["addrs"]) or "–",
-                                     T(sd.STATUS[r["status"]]), OWNER_COLOR[r["status"]],
-                                     ", ".join(T(sd.SOURCES[s]) for s in r["sources"]), note, r["status"],
-                                     GLib.markup_escape_text(note) if note else None])
+            self.show_domain_rows()
             if res["warnings"]:
                 self.d_warn.set_text("\n".join(res["warnings"]))
                 self.d_warn.show()
-        self.update_domain_selection()
         return False
+
+    def show_domain_rows(self):
+        """Fills the table. The user's own ticks stay, unless the owner of the name has changed."""
+        before = {r[2]: (r[0], r[8]) for r in self.d_store}
+        self.d_store.clear()
+        for r in self.d_res["rows"]:
+            note = "; ".join(x for x in (T(r["note"]), T(f"nowa od {r['first']}") if r["new"] else "") if x)
+            ticked, status = before.get(r["name"], (False, None))
+            self.d_store.append([ticked if status == r["status"] else r["status"] == "own", bool(r["addrs"]),
+                                 r["name"], ", ".join(r["addrs"]) or "–", T(sd.STATUS[r["status"]]),
+                                 OWNER_COLOR[r["status"]], ", ".join(T(sd.SOURCES[s]) for s in r["sources"]), note,
+                                 r["status"], GLib.markup_escape_text(note) if note else None])
+        self.d_sum.set_text(sd.summary(self.d_res["rows"]))
+        self.update_domain_selection()
+
+    def apply_own_addresses(self, text):
+        try:
+            own = sd.parse_own(text)
+        except ValueError as e:
+            self.error(str(e))
+            return
+        self.d_own.set_text(text)
+        save_settings({"own_addresses": [str(n) for n in own]})
+        if self.d_res:
+            sd.reclassify(self.d_res, own)
+            self.show_domain_rows()
+
+    def domain_marked(self):
+        """(names, addresses) of the highlighted rows, without repeats."""
+        model, paths = self.d_view.get_selection().get_selected_rows()
+        rows = [model[p] for p in paths]
+        return [r[2] for r in rows], list(dict.fromkeys(ip for r in rows if r[1] for ip in r[3].split(", ")))
+
+    def on_domain_click(self, view, event):
+        if event.type != Gdk.EventType.BUTTON_PRESS or event.button != Gdk.BUTTON_SECONDARY:
+            return False
+        hit = view.get_path_at_pos(int(event.x), int(event.y))
+        if hit:
+            sel = view.get_selection()
+            if not sel.path_is_selected(hit[0]):
+                sel.unselect_all()
+                sel.select_path(hit[0])
+            self.domain_menu(event)
+        return True
+
+    def on_domain_key(self, _view, event):
+        if event.state & Gdk.ModifierType.CONTROL_MASK and event.keyval in (Gdk.KEY_c, Gdk.KEY_C):
+            self.copy_lines(self.domain_marked()[1])
+            return True
+        return False
+
+    def copy_lines(self, lines):
+        if lines:
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text("\n".join(lines), -1)
+
+    def domain_menu(self, event):
+        names, ips = self.domain_marked()
+        if not names:
+            return False
+        items = [("Kopiuj adres IP" if len(ips) < 2 else f"Kopiuj wszystkie adresy IP ({len(ips)})", ips,
+                  self.copy_lines)]
+        if 1 < len(ips) <= 6:
+            items += [(f"Kopiuj {NT(ip)}", [ip], self.copy_lines) for ip in ips]
+        items += [("Kopiuj nazwę" if len(names) < 2 else f"Kopiuj nazwy ({len(names)})", names, self.copy_lines),
+                  (None, None, None)]
+        try:
+            own = sd.parse_own(self.d_own.get_text())
+        except ValueError:
+            own = []                         # the error is shown when an address is added
+        new = [ip for ip in ips if not sd.is_own(ip, own)]
+        add = "Dodaj do „Moje adresy”" + (f": {NT(', '.join(new[:3]))}" + ("…" if len(new) > 3 else "") if new else "")
+        items.append((add, new, lambda x: self.apply_own_addresses(", ".join([*self.d_own.get_text().split(","), *x])
+                                                                   .strip(" ,"))))
+        menu = Gtk.Menu()
+        for label, value, action in items:
+            it = Gtk.MenuItem(label=T(label)) if label else Gtk.SeparatorMenuItem()
+            if label:
+                it.set_sensitive(bool(value))
+                it.connect("activate", lambda _i, a=action, v=value: a(v))
+            menu.append(it)
+        menu.attach_to_widget(self.d_view, None)
+        menu.show_all()
+        menu.popup_at_pointer(event)
+        self.d_menu = menu
+        return True
 
     def on_domain_toggle(self, _r, path):
         self.d_store[path][0] = not self.d_store[path][0]
