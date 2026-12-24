@@ -15,6 +15,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 ### Added
 
 - Columns in all tables can be narrowed, widened and moved: drag the edge of a header to change the width, or the header itself to change the order. The program remembers the layout of each table.
+- Clicking “powered by T&I” at the bottom of the window opens https://tandi.pl/.
 
 ### Changed
 

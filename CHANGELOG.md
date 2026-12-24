@@ -15,6 +15,7 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 ### Dodano
 
 - Kolumny we wszystkich tabelach można zwężać, poszerzać i przestawiać: szerokość zmienia się przeciąganiem krawędzi nagłówka, a kolejność przeciąganiem samego nagłówka. Program zapamiętuje układ każdej tabeli.
+- Kliknięcie „powered by T&I” na dole okna otwiera stronę https://tandi.pl/.
 
 ### Zmieniono
 

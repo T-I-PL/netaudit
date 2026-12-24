@@ -109,6 +109,7 @@ _install_gtk_translation()
 
 APP_ID = "pl.netaudit.App"
 REPO_URL = "https://github.com/T-I-PL/netaudit"
+COMPANY_URL = "https://tandi.pl/"
 from netaudit_core import (SCAN_DIR, RAW_DIR,  # noqa: E402
                            nmap_path, nmap_privileged, ipkey, list_scans,
                            delete_scan, load_settings, save_settings, hosts_pl, num,
@@ -306,12 +307,19 @@ class MainWindow(Gtk.ApplicationWindow):
         self.refresh_profiles()
 
     def build_powered_by(self):
-        box = Gtk.Box(spacing=5, halign=Gtk.Align.END, margin_end=10, margin_top=2, margin_bottom=3, opacity=0.45)
+        box = Gtk.Box(spacing=5, halign=Gtk.Align.END)
         label = Gtk.Label()
         label.set_markup("<span size='x-small'>powered by</span>")
         box.pack_start(label, False, False, 0)
-        box.pack_start(logo_image(lambda fg, _accent: brand.ti_svg(fg), 15, tooltip_text="T&I"), False, False, 0)
-        return box
+        box.pack_start(logo_image(lambda fg, _accent: brand.ti_svg(fg), 15), False, False, 0)
+        link = Gtk.Button(halign=Gtk.Align.END, margin_end=6, margin_bottom=2, relief=Gtk.ReliefStyle.NONE)
+        link.add(box)
+        add_class(link, "powered")
+        link.set_tooltip_text("Otwórz stronę tandi.pl")
+        link.connect("clicked", lambda *_: Gio.AppInfo.launch_default_for_uri(COMPANY_URL, None))
+        link.connect("realize", lambda b: b.get_event_window().set_cursor(
+            Gdk.Cursor.new_from_name(b.get_display(), "pointer")))
+        return link
 
     # ---------------- panel boczny ----------------
     def build_sidebar(self):

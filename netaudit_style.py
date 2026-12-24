@@ -36,6 +36,8 @@ button:disabled {{ opacity: .5; }}
 button.suggested-action {{ background: {LIGHT}; border-color: {LIGHT}; color: {DEEP}; font-weight: 700; }}
 button.suggested-action:hover {{ background: #ffffff; }}
 button.suggested-action label {{ color: {DEEP}; }}
+button.powered {{ background: transparent; border: 0; min-height: 0; padding: 1px 4px; opacity: .55; }}
+button.powered:hover, button.powered:focus {{ opacity: 1; }}
 button:focus, check:focus {{ outline: 1px dashed {FG}; outline-offset: -3px; }}
 button.suggested-action:focus {{ outline-color: {DEEP}; }}
 entry, spinbutton {{ background: {DEEP}; border: 1px solid {BORDER}; box-shadow: none; color: {FG}; }}
