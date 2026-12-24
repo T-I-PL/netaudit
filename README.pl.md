@@ -13,6 +13,8 @@ NetAudit **nie loguje się do skanowanych hostów** – pokazuje to, co widać z
 
 *English version: [README.md](README.md).*
 
+![Okno NetAudit, zakładka Wyniki: historia skanów, lista znalezisk z wagami i szczegóły wybranego znaleziska (dane przykładowe)](docs/assets/screenshot-results-pl.png)
+
 ## Edycje
 
 Obie edycje używają tego samego silnika, reguł i formatu historii, więc ich wyniki da się porównywać.

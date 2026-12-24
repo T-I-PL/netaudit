@@ -41,6 +41,14 @@ def test_everything_the_installers_copy_is_included():
         assert wanted <= chosen, f"{script} needs {sorted(wanted - chosen)}"
 
 
+def test_readme_images_are_included():
+    chosen = set(bp.select_files(_tracked()))
+    for name in ("README.md", "README.pl.md"):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            images = set(re.findall(r"docs/assets/[\w.-]+\.(?:svg|png)", f.read()))
+        assert any(p.endswith(".png") for p in images) and images <= chosen
+
+
 def test_licence_and_logo_rules_are_included():
     assert {"LICENSE", "TRADEMARKS.md"} <= set(bp.select_files(_tracked()))
 
