@@ -13,6 +13,8 @@ NetAudit **never logs in to the hosts it scans**: it reports what is visible fro
 
 *Polska wersja: [README.pl.md](README.pl.md).*
 
+![NetAudit window, Results tab: scan history, findings list with severities and details of the selected finding (sample data)](docs/assets/screenshot-results-en.png)
+
 ## Editions
 
 Both editions share the same scan engine, rules and history format, so their results are comparable.

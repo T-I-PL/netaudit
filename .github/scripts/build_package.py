@@ -36,6 +36,7 @@ PACKAGE_FILES = [
     "docs/README_SERVER.md",     # copied by install-server.sh
     "docs/README_SERVER.en.md",
     "docs/assets/*.svg",         # logo in the READMEs, application icon
+    "docs/assets/*.png",         # screenshots in the READMEs
 ]
 
 EXECUTABLE = {"install.sh", "install-server.sh", "netaudit.py", "netaudit_gui.py", "netaudit_server.py"}
