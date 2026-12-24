@@ -59,6 +59,8 @@ Scans need root (UDP for SNMP/IPMI and OS detection), so run the commands with `
 - `--mail DOMAIN…`: mail and DNS module for the given domains (SPF, DMARC, DKIM, AXFR, open resolver); without `--targets` only the domain is checked – no port scan, no nmap;
 - `--mail-relay`: with `--mail`, also the open relay test (SMTP conversation with the MX servers, ended before any content is sent – no message goes out); needs outgoing port 25;
 - `--dkim-selector SELECTOR…`: additional DKIM selectors (from the `DKIM-Signature: s=` header of a sent message);
+- `--full-tests TARGET…`: testssl and nuclei only for these targets; the others get the basic TLS test;
+- `--subdomains DOMAIN…`: also check subdomains, report new and abandoned ones (new ones are not scanned); `--subdomains-ct` additionally asks crt.sh, which will see the domain name;
 - `-v`: full nmap log on screen.
 
 `subdomains` options:
@@ -66,7 +68,15 @@ Scans need root (UDP for SNMP/IPMI and OS detection), so run the commands with `
 - `--import FILE`: zone file (BIND) or a plain list of names;
 - `--ct`: also ask crt.sh for issued certificates; the domain name is sent to an external service;
 - `--dns-server ADDRESS…`: DNS server instead of the system one;
+- `--save-profile NAME`: save the names on your addresses as a scan profile that also watches for new subdomains; add `--full-tests NAME…` to choose which ones get testssl and nuclei;
 - `--json`: output as JSON.
+
+Example: list, saved profile and a weekly scan:
+
+```
+sudo netaudit-server subdomains example.com --own 203.0.113.0/28 --save-profile "example.com sites" --full-tests www.example.com
+sudo netaudit-server schedule set "example.com sites" weekly
+```
 
 In a profile the same settings are: `"mail": true`, `"mail_domains": ["example.com"]`, `"mail_relay": false`, `"dkim_selectors": []` (the module and the open relay test are off by default). When `mail_domains` is empty, domain names among the targets are checked.
 
@@ -138,6 +148,7 @@ The command receives environment variables:
 | `NETAUDIT_NEW`, `NETAUDIT_RESOLVED` | number of new / resolved findings |
 | `NETAUDIT_NEW_IMPORTANT` | new critical and high findings |
 | `NETAUDIT_CRITICAL`, `NETAUDIT_HIGH` | all critical / high findings in this scan |
+| `NETAUDIT_NEW_SUBDOMAINS` | number of new subdomains (profile that watches subdomains) |
 | `NETAUDIT_CHANGED` | 1 when something changed |
 
 Examples:

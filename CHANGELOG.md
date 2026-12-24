@@ -8,6 +8,23 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-24
+
+**Skan subdomen z listy.**
+
+### Dodano
+
+- Kolumna „Pełne testy” w zakładce „Domeny”: testssl i nuclei, czyli najdłuższe testy, działają tylko dla wskazanych nazw. Pozostałe dostają podstawowy test TLS. To samo ustawia pole „Pełne testy tylko dla” w formularzu skanu.
+- Szacowany czas skanu pod listą subdomen.
+- „Pilnuj subdomen” w ustawieniach skanu: przy każdym skanie program sprawdza listę subdomen i zgłasza nowe w powiadomieniu, wynikach i raporcie. Nowych nazw nie skanuje, więc kolejne wyniki da się porównać. crt.sh jest domyślnie wyłączone.
+- Znalezisko „DNS: porzucona subdomena”, gdy rekord CNAME prowadzi do nazwy, której nie ma w DNS.
+- Edycja serwerowa: opcje `scan --full-tests`, `--subdomains` i `--subdomains-ct`, `subdomains --save-profile` (zapis nazw jako profil) oraz zmienna `NETAUDIT_NEW_SUBDOMAINS` dla powiadomień.
+
+### Zmieniono
+
+- W polu „Cele” mieści się do 256 pozycji (wcześniej 64).
+- „Przenieś do skanu” włącza testssl i nuclei tylko wtedy, gdy zaznaczysz pełne testy, i włącza pilnowanie subdomen tej domeny.
+
 ## [0.26.0] - 2026-12-24
 
 **Nowy wygląd aplikacji i regulowane kolumny.**

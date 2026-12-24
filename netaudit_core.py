@@ -7,6 +7,7 @@ NetAudit – scan engine without a user interface (shared by the desktop app and
 Katalog danych: $XDG_DATA_HOME/netaudit (domyślnie ~/.local/share/netaudit); wersja serwerowa ustawia
 XDG_DATA_HOME przed importem, np. na /var/lib.
 """
+import concurrent.futures as cf
 import datetime as dt
 import fcntl
 import json
@@ -32,6 +33,7 @@ import netaudit_external as ext  # noqa: E402
 import netaudit_fingerprint as fp  # noqa: E402
 import netaudit_exposure as exq  # noqa: E402
 import netaudit_maildns as md  # noqa: E402
+import netaudit_subdomains as sd  # noqa: E402
 
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "netaudit")
 SCAN_DIR = os.path.join(DATA_DIR, "scans")
@@ -171,7 +173,9 @@ PROFILES = os.path.join(DATA_DIR, "profiles.json")
 PROFILE_KEYS = ("exposure", "name", "targets", "exclude", "ports", "custom_ports", "extra_ports", "timing", "os", "udp",
                 "fingerprint", "cve_source", "cve", "vulners", "min_cvss", "dns", "dns_server", "discovery",
                 "public", "context", "ipv6", "shodan", "tls", "http", "wp", "nuclei", "nuclei_sev", "nuclei_login",
-                "script_timeout", "redact", "mail", "mail_domains", "mail_relay", "dkim_selectors")
+                "script_timeout", "redact", "mail", "mail_domains", "mail_relay", "dkim_selectors",
+                "full_names", "subdomains", "subdomains_ct")
+MAX_TARGETS = 256
 
 
 def load_profiles():
@@ -198,6 +202,30 @@ def mail_domains(p):
 def target_key(p):
     """Key of "the same scan" for comparisons and history (mail/DNS domains count as targets)."""
     return " ".join(sorted(list(p.get("targets") or []) + ["mail:" + d for d in mail_domains(p)]))
+
+
+def unknown_full_names(p):
+    """Entries of "full tests only for" that are not scanned at all (a typo, or the targets have changed)."""
+    targets = {t.lower() for t in p.get("targets") or []}
+    ranges = any("/" in t or re.search(r"\d-\d", t) for t in targets)        # an address may belong to one of them
+    return [n for n in p.get("full_names") or [] if n.lower() not in targets and (is_name(n) or not ranges)]
+
+
+def wants_full_tests(p, host):
+    """testssl and nuclei: every web page, or only the names and addresses listed in full_names."""
+    if p.get("full_names") is None:
+        return True
+    chosen = {n.lower() for n in p["full_names"]}
+    return (host.get("target_name") or "").lower() in chosen or (host["ip"] in chosen and not host.get("site_of"))
+
+
+def estimate_minutes(addresses, names, full=0, testssl=True, nuclei=True):
+    """Rough time of a scan of names: ports once per address, web pages per name, full tests per chosen name."""
+    return round(3 * addresses + 0.5 * names + full * ((2 if testssl else 0) + (5 if nuclei else 0)))
+
+
+def fmt_minutes(n):
+    return f"{n} min" if n < 60 else f"{n // 60} h {n % 60:02d} min"
 
 
 def profile_params(params):
@@ -280,8 +308,9 @@ def group_names(targets, v6=False, resolve=first_address):
     names = sorted({t for t in targets if is_name(t) and "/" not in t})
     leader, groups = {}, {}
     skip = set()
-    for n in names:
-        ip = resolve(n, v6)
+    with cf.ThreadPoolExecutor(max_workers=16) as ex:
+        ips = list(ex.map(lambda n: resolve(n, v6), names))
+    for n, ip in zip(names, ips):
         if ip is None:
             continue                     # nmap reports the unresolved name
         if ip in leader:
@@ -319,7 +348,7 @@ class ScanJob(threading.Thread):
             os.makedirs(self.raw, exist_ok=True)
             path = os.path.join(self.raw, "scan.log")
             with open(path, "w", encoding="utf-8") as fh:
-                fh.writelines(self.logbuf)
+                fh.write("".join(self.logbuf).replace("\ue000", "").replace("\ue001", ""))      # NT() marks
             return path
         except OSError:
             return None
@@ -355,8 +384,8 @@ class ScanJob(threading.Thread):
         scripts = list(na.NSE_TCP)
         if p.get("cve_source") == "vulners":
             scripts.append("vulners")
-        if p.get("tls") == "nmap":
-            scripts += na.NSE_TLS
+        if p.get("tls") == "nmap" or (p.get("tls") == "testssl" and p.get("full_names") is not None):
+            scripts += na.NSE_TLS            # names without the full test still get the basic one
         if p.get("http"):
             scripts += na.NSE_HTTP
         if p.get("wp"):
@@ -587,17 +616,30 @@ class ScanJob(threading.Thread):
 
             # --- dodatkowe narzędzia (po nmapie, bo potrzebują listy portów)
             extra_jobs = []
-            if p.get("tls") == "testssl" and ext.testssl_path():
-                extra_jobs += ext.plan_testssl(views, self.raw, ext.testssl_path())
-            if p.get("nuclei", "off") != "off" and ext.nuclei_path():
-                extra_jobs += ext.plan_nuclei(views, self.raw, ext.nuclei_path(), p["nuclei"],
+            testssl = p.get("tls") == "testssl" and ext.testssl_path()
+            nuclei = p.get("nuclei", "off") != "off" and ext.nuclei_path()
+            full = {k: h for k, h in views.items() if wants_full_tests(p, h)}
+            if (testssl or nuclei) and p.get("full_names") is not None:
+                self._log("Pełne testy (testssl, nuclei) tylko dla wybranych: " + (", ".join(p["full_names"]) or "–"))
+                seen = {(h.get("target_name") or "").lower() for h in full.values()} | {h["ip"] for h in full.values()}
+                missed = [n for n in p["full_names"] if n.lower() not in seen]
+                if missed:
+                    self._log("Bez pełnych testów, bo nie znaleziono otwartych portów: " + ", ".join(missed))
+            if testssl:
+                extra_jobs += ext.plan_testssl(full, self.raw, testssl)
+            if nuclei:
+                extra_jobs += ext.plan_nuclei(full, self.raw, nuclei, p["nuclei"],
                                               p.get("nuclei_sev", "low"), p.get("nuclei_login", False))
             extra = []
             for i, (label, cmd, parse) in enumerate(extra_jobs, 1):
                 self._exec(f"Testy dodatkowe {i} z {len(extra_jobs)}: {label}", cmd)
                 extra += parse()
+            if testssl and p.get("full_names") is not None:
+                for h in full.values():
+                    ext.drop_basic_tls(h, self.raw, na.NSE_TLS)
 
             mailf = self._mail_dns(hosts, ctx) if p.get("mail") else []
+            watched, domainf = self._watch_subdomains()
 
             self._ui(self.on_progress, "Analiza wyników…", None)
             db, db_date = None, None
@@ -642,7 +684,7 @@ class ScanJob(threading.Thread):
             finally:
                 if db:
                     db.close()
-            findings += extra + exposure + mailf
+            findings += extra + exposure + mailf + domainf
             sites = {(h["ip"], h["target_name"]) for h in views.values() if h.get("site_of")}
             for f in findings:
                 if (f["ip"], f.get("hostname")) in sites:
@@ -662,6 +704,8 @@ class ScanJob(threading.Thread):
                 "hosts": sorted((host_to_json(h) for h in hosts.values()), key=lambda h: ipkey(h["ip"])),
                 "findings": findings,
             }
+            if watched:
+                scan["subdomains"] = watched
             compare_with_previous(scan)
             self._save_log()
             save_scan(scan)
@@ -697,6 +741,49 @@ class ScanJob(threading.Thread):
         if self.cancelled:
             raise JobCancelled()
         return out
+
+    def _watch_subdomains(self):
+        """Lists the subdomains of watched domains. New names are only reported, never added to the scan, so results
+        stay comparable. Returns ({domain: {"names", "known", "new"}}, findings about abandoned names)."""
+        p, out, findings = self.p, {}, []
+        domains = p.get("subdomains") or []
+        if not domains:
+            return out, findings
+        if not md.HAVE_DNS:
+            self._log("Szukanie subdomen pominięte: brak biblioteki dnspython.")
+            return out, findings
+        scans = list_scans()
+        earlier = [s for s in scans if s.get("target_key") == target_key(p)]
+        servers = [x for x in p.get("dns_server", "").split(",") if x] if p.get("dns") == "server" else None
+        sources = ["dict", "axfr", "scans"] + (["ct"] if p.get("subdomains_ct") else [])
+        targets = {t.lower() for t in p["targets"]}
+        try:
+            own = sd.parse_own(load_settings().get("own_addresses", []))
+        except ValueError:
+            own = []
+        for domain in domains:
+            self._ui(self.on_progress, f"Szukanie subdomen: {domain}", None)
+            self._log(f"Szukanie subdomen: {domain}")
+            t0 = time.time()
+            try:
+                res = sd.discover(domain, own, sources, [], RAW_DIR, scans, servers or None,
+                                  log=lambda m: self._log("  " + m), cancelled=lambda: self.cancelled)
+            except sd.Cancelled:
+                raise JobCancelled() from None
+            except ValueError as e:              # the rest of the scan is still worth saving
+                self._log(f"  Nie udało się sprawdzić subdomen: {e}")
+                continue
+            live = {r["name"]: r for r in res["rows"] if r["status"] not in ("gone", "error")}
+            before = next((s["subdomains"][domain] for s in earlier if domain in s.get("subdomains", {})), None)
+            known = set(before["known"]) if before else set(live)
+            new = sorted(n for n in live if n not in known and n not in targets)
+            out[domain] = {"names": sorted(live), "known": sorted(known | set(live)),
+                           "new": [{"name": n, "addrs": live[n]["addrs"], "status": live[n]["status"]} for n in new]}
+            findings += sd.dangling_findings(domain, res["rows"])
+            if new:
+                self._log("  Nowe subdomeny (nie są skanowane): " + ", ".join(new))
+            self._log(f"Czas etapu: {fmt_duration(time.time() - t0)}")
+        return out, findings
 
     def cancel(self):
         self.cancelled = True
@@ -770,6 +857,11 @@ def trend_rows(scan, scans=None):
     return rows
 
 
+def new_subdomains(scan):
+    """Names that appeared since the previous scan of the same targets: [{"name", "addrs", "status"}]."""
+    return [n for d in (scan.get("subdomains") or {}).values() for n in d["new"]]
+
+
 def report_meta(scan, scans=None):
     """Metadane raportu HTML skanu (to samo w aplikacji i w wersji serwerowej)."""
     return {"date": scan["date"], "targets": scan["targets"], "name": scan.get("name"),
@@ -778,4 +870,4 @@ def report_meta(scan, scans=None):
             "duration": scan.get("duration"), "compared_to": scan.get("compared_to"),
             "context": scan.get("params", {}).get("context", "auto"),
             "redact": scan.get("params", {}).get("redact", True),
-            "resolved": scan.get("resolved", [])}
+            "resolved": scan.get("resolved", []), "new_subdomains": new_subdomains(scan)}

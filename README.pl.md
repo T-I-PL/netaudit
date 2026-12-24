@@ -33,7 +33,7 @@ Interfejs, raporty i wszystkie teksty są dostępne **po polsku i po angielsku**
 - Dopasowanie CVE z **lokalnej** bazy (NVD JSON 2.0 + CISA KEV + EPSS + endoflife.date) – skanowana sieć nie jest wysyłana do usług zewnętrznych.
 - Ekspozycja WWW: listowanie katalogów, wystawione pliki konfiguracyjne, kopie, zrzuty, `.git`, sekrety w kodzie JS/HTML strony, przestarzałe biblioteki JS.
 - TLS przez nmap albo [testssl.sh](https://testssl.sh/), opcjonalnie [nuclei](https://github.com/projectdiscovery/nuclei).
-- Wyszukiwanie subdomen: własna lista lub plik strefy, typowe nazwy, AXFR, certyfikaty z poprzednich skanów i crt.sh (domyślnie wyłączone, bo wysyła nazwę domeny na zewnątrz). Pokazuje, czyj jest serwer, i wskazuje porzucone nazwy.
+- Wyszukiwanie subdomen: własna lista lub plik strefy, typowe nazwy, AXFR, certyfikaty z poprzednich skanów i crt.sh (domyślnie wyłączone, bo wysyła nazwę domeny na zewnątrz). Pokazuje, czyj jest serwer, i wskazuje porzucone nazwy. Skan z listy: długie testy tylko dla wybranych nazw, powiadomienie o nowych subdomenach.
 - Poczta i DNS domeny (moduł opcjonalny): SPF, DMARC, DKIM (typowe selektory), transfer strefy (AXFR), otwarty resolver oraz – za osobnym przełącznikiem – test open relay przerywany przed wysłaniem jakiejkolwiek wiadomości.
 - Wagi zależne od kontekstu skanu (`auto`, `internet`, `lan`).
 

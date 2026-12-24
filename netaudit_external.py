@@ -107,6 +107,17 @@ def web_endpoints(host):
 # ---------------------------------------------------------------------------
 # testssl.sh
 # ---------------------------------------------------------------------------
+def testssl_file(host, port, workdir):
+    return os.path.join(workdir, f"testssl_{_file_id(host)}_{port}.json")
+
+
+def drop_basic_tls(host, workdir, scripts):
+    """Ports checked by testssl do not need the same findings from nmap's basic TLS scripts again."""
+    for p in host["ports"]:
+        if p["proto"] == "tcp" and os.path.exists(testssl_file(host, p["port"], workdir)):
+            p["scripts"] = {k: v for k, v in p.get("scripts", {}).items() if k not in scripts}
+
+
 def plan_testssl(hosts, workdir, binary):
     """Zwraca listę (etykieta, polecenie, funkcja_parsująca)."""
     jobs = []
@@ -114,7 +125,7 @@ def plan_testssl(hosts, workdir, binary):
         for port in tls_endpoints(h):
             name = _name_for(h)
             v6 = ":" in h["ip"]
-            jf = os.path.join(workdir, f"testssl_{_file_id(h)}_{port}.json")
+            jf = testssl_file(h, port, workdir)
             if os.path.exists(jf):
                 os.remove(jf)
             cmd = [binary, "--quiet", "--color", "0", "--warnings", "batch", "--jsonfile", jf,

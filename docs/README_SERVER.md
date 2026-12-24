@@ -59,6 +59,8 @@ Opcje `scan`:
 - `--mail DOMENA…`: moduł poczty i DNS dla podanych domen (SPF, DMARC, DKIM, AXFR, otwarty resolver); bez `--targets` sprawdzana jest tylko domena, bez skanu portów i bez nmapa;
 - `--mail-relay`: razem z `--mail` także test open relay (rozmowa SMTP z serwerami MX przerywana przed wysłaniem treści – żadna wiadomość nie wychodzi); wymaga wychodzącego portu 25;
 - `--dkim-selector SELEKTOR…`: dodatkowe selektory DKIM (z nagłówka `DKIM-Signature: s=` wysłanej wiadomości);
+- `--full-tests CEL…`: testssl i nuclei tylko dla tych celów; pozostałe dostają podstawowy test TLS;
+- `--subdomains DOMENA…`: sprawdź też subdomeny, zgłoś nowe i porzucone (nowe nie są skanowane); `--subdomains-ct` pyta dodatkowo crt.sh, który zobaczy nazwę domeny;
 - `-v`: pełny log nmapa na ekranie.
 
 Opcje `subdomains`:
@@ -66,7 +68,15 @@ Opcje `subdomains`:
 - `--import PLIK`: plik strefy (BIND) albo zwykła lista nazw;
 - `--ct`: zapytaj też crt.sh o wystawione certyfikaty; nazwa domeny trafia do zewnętrznego serwisu;
 - `--dns-server ADRES…`: serwer DNS zamiast systemowego;
+- `--save-profile NAZWA`: zapisz nazwy z Twoich adresów jako profil skanu, który pilnuje też nowych subdomen; z `--full-tests NAZWA…` wskażesz, które mają mieć testssl i nuclei;
 - `--json`: wynik jako JSON.
+
+Przykład: lista, zapis profilu i cotygodniowy skan:
+
+```
+sudo netaudit-server subdomains example.com --own 203.0.113.0/28 --save-profile "Strony example.com" --full-tests www.example.com
+sudo netaudit-server schedule set "Strony example.com" weekly
+```
 
 W profilu te same ustawienia to: `"mail": true`, `"mail_domains": ["firma.pl"]`, `"mail_relay": false`, `"dkim_selectors": []` (domyślnie moduł i test open relay są wyłączone). Gdy `mail_domains` jest puste, sprawdzane są nazwy domen z celów.
 
@@ -138,6 +148,7 @@ Polecenie dostaje zmienne środowiskowe:
 | `NETAUDIT_NEW`, `NETAUDIT_RESOLVED` | liczba nowych / rozwiązanych znalezisk |
 | `NETAUDIT_NEW_IMPORTANT` | nowe znaleziska krytyczne i wysokie |
 | `NETAUDIT_CRITICAL`, `NETAUDIT_HIGH` | wszystkie krytyczne / wysokie w tym skanie |
+| `NETAUDIT_NEW_SUBDOMAINS` | liczba nowych subdomen (profil z pilnowaniem subdomen) |
 | `NETAUDIT_CHANGED` | 1, gdy coś się zmieniło |
 
 Przykłady:

@@ -8,6 +8,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-24
+
+**Scanning subdomains from the list.**
+
+### Added
+
+- “Full tests” column on the “Domains” tab: testssl and nuclei, the longest tests, run only for the names you choose. The others get the basic TLS test. The “Full tests only for” field in the scan form does the same.
+- Estimated scan time below the list of subdomains.
+- “Watch subdomains” in the scan settings: with every scan the program checks the list of subdomains and reports new ones in the notification, results and report. It does not scan new names, so later results stay comparable. crt.sh is off by default.
+- “DNS: abandoned subdomain” finding when a CNAME record points to a name that does not exist in DNS.
+- Server edition: `scan --full-tests`, `--subdomains` and `--subdomains-ct` options, `subdomains --save-profile` (saves the names as a profile) and the `NETAUDIT_NEW_SUBDOMAINS` variable for notifications.
+
+### Changed
+
+- “Targets” accepts up to 256 entries (previously 64).
+- “Move to scan” turns on testssl and nuclei only when you select full tests, and turns on watching the subdomains of that domain.
+
 ## [0.26.0] - 2026-12-24
 
 **New application look and adjustable columns.**
