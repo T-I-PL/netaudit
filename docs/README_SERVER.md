@@ -45,6 +45,7 @@ Skany wymagają roota (UDP dla SNMP/IPMI i wykrywanie systemu), dlatego poleceni
 | `profile-delete NAZWA` | usuwa profil i jego harmonogram |
 | `history [-p NAZWA]` | historia skanów |
 | `report ID` | ponownie tworzy raport skanu z historii |
+| `subdomains DOMENA` | lista subdomen: dokąd prowadzą i czyje to serwery (bez skanowania) |
 | `update-db` | aktualizacja lokalnej bazy CVE / KEV / końca wsparcia |
 | `schedule list` / `set NAZWA TERMIN` / `remove NAZWA` | harmonogram (systemd) |
 | `status` | ścieżki, narzędzia, baza CVE, harmonogram |
@@ -59,6 +60,13 @@ Opcje `scan`:
 - `--mail-relay`: razem z `--mail` także test open relay (rozmowa SMTP z serwerami MX przerywana przed wysłaniem treści – żadna wiadomość nie wychodzi); wymaga wychodzącego portu 25;
 - `--dkim-selector SELEKTOR…`: dodatkowe selektory DKIM (z nagłówka `DKIM-Signature: s=` wysłanej wiadomości);
 - `-v`: pełny log nmapa na ekranie.
+
+Opcje `subdomains`:
+- `--own ADRES…`: adresy IP i podsieci Twoich serwerów, np. `203.0.113.0/28`; zapamiętywane na kolejne uruchomienia;
+- `--import PLIK`: plik strefy (BIND) albo zwykła lista nazw;
+- `--ct`: zapytaj też crt.sh o wystawione certyfikaty; nazwa domeny trafia do zewnętrznego serwisu;
+- `--dns-server ADRES…`: serwer DNS zamiast systemowego;
+- `--json`: wynik jako JSON.
 
 W profilu te same ustawienia to: `"mail": true`, `"mail_domains": ["firma.pl"]`, `"mail_relay": false`, `"dkim_selectors": []` (domyślnie moduł i test open relay są wyłączone). Gdy `mail_domains` jest puste, sprawdzane są nazwy domen z celów.
 
@@ -83,7 +91,7 @@ Logi skanów: `journalctl -u 'netaudit-scan@*'`. Pełny log nmapa jest w `/var/l
 
 ```
 /var/lib/netaudit/reports/<profil>/<data_godzina>/
-    <nazwa>_<data>_<godzina>.html   np. Serwery_publiczne_2026-12-15_0300.html
+    <nazwa>_<data>_<godzina>_<język>.html   np. Serwery_publiczne_2026-12-15_0300_pl.html
                      (przy "lang": "pl,en" dwa pliki: …_pl.html i …_en.html)
     zmiany.txt       podsumowanie: znaleziska, zmiany względem poprzedniego skanu
     skan.json        pełne dane skanu

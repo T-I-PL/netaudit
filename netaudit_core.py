@@ -37,6 +37,7 @@ DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~
 SCAN_DIR = os.path.join(DATA_DIR, "scans")
 RAW_DIR = os.path.join(DATA_DIR, "raw")
 SETTINGS = os.path.join(DATA_DIR, "settings.json")
+DOMAINS = os.path.join(DATA_DIR, "domains.json")          # subdomains found earlier (netaudit_subdomains)
 PROG_RX = re.compile(r"([A-Za-z][\w ]*?) Timing: About ([\d.]+)% done")
 ETA_RX = re.compile(r"\((\d+:\d\d:\d\d) remaining\)")
 

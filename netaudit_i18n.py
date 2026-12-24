@@ -51,6 +51,11 @@ def lang():
     return _lang
 
 
+def html_name(stem):
+    """File name of an HTML report, ending with the language it is written in: stem_pl.html or stem_en.html."""
+    return f"{stem}_{lang()}.html"
+
+
 def set_lang(code):
     global _lang
     _lang = code if code in LANGS else system_lang()

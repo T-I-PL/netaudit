@@ -8,6 +8,23 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-23
+
+**Wyszukiwanie subdomen.**
+
+### Dodano
+
+- Zakładka „Domeny”: lista subdomen z adresem IP, informacją, czyj to serwer, i źródłem, z którego pochodzi nazwa. Szukanie niczego nie skanuje. Zaznaczone nazwy przenosi się przyciskiem do pola „Cele”.
+- Źródła nazw: własna lista lub plik strefy (BIND), typowe nazwy sprawdzane w DNS, transfer strefy (AXFR), certyfikaty z poprzednich skanów oraz logi certyfikatów crt.sh. Zapytanie do crt.sh wysyła nazwę domeny na zewnątrz, dlatego jest domyślnie wyłączone.
+- Pole „Moje adresy”: zaznaczają się same tylko nazwy, które prowadzą na Twoje adresy. Przed przeniesieniem nazw z serwerów innych firm program pyta o zgodę.
+- Prawy przycisk myszy na liście kopiuje adresy IP i nazwy albo dodaje adres do „Moich adresów”. Ctrl+C kopiuje adresy IP zaznaczonych wierszy.
+- Lista pokazuje porzucone nazwy, czyli CNAME prowadzący do nazwy, której już nie ma, oraz nazwy, których nie było przy poprzednim szukaniu.
+- Edycja serwerowa: polecenie `netaudit-server subdomains DOMENA`.
+
+### Zmieniono
+
+- Nazwa pliku raportu HTML kończy się językiem raportu, np. `Serwery_publiczne_2026-12-15_0300_pl.html` albo `…_en.html`. Dotyczy raportu skanu i raportu hosta w aplikacji, edycji serwerowej oraz domyślnej nazwy w `netaudit.py`. Jeśli własny skrypt szuka raportu po nazwie, trzeba go dostosować; zmienna `NETAUDIT_REPORT` wskazuje właściwy plik.
+
 ## [0.24.1] - 2026-12-23
 
 **Kilka nazw na jednym adresie IP.**

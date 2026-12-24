@@ -19,7 +19,7 @@ Obie edycje używają tego samego silnika, reguł i formatu historii, więc ich 
 
 | Edycja | Co to jest | Instalacja |
 |---|---|---|
-| **Desktop** (Linux, GTK) | Aplikacja okienkowa: zakładki Skanowanie / Wyniki / Hosty, profile, historia, trend, raporty HTML | `bash install.sh` |
+| **Desktop** (Linux, GTK) | Aplikacja okienkowa: zakładki Skanowanie / Domeny / Wyniki / Hosty, profile, historia, trend, raporty HTML | `bash install.sh` |
 | **Serwer** (CLI + systemd) | Skany z terminala i z harmonogramu, raporty do katalogu, podsumowanie zmian, hook powiadomień | `sudo bash install-server.sh` – patrz [docs/README_SERVER.md](docs/README_SERVER.md) |
 
 Interfejs, raporty i wszystkie teksty są dostępne **po polsku i po angielsku**.
@@ -31,6 +31,7 @@ Interfejs, raporty i wszystkie teksty są dostępne **po polsku i po angielsku**
 - Dopasowanie CVE z **lokalnej** bazy (NVD JSON 2.0 + CISA KEV + EPSS + endoflife.date) – skanowana sieć nie jest wysyłana do usług zewnętrznych.
 - Ekspozycja WWW: listowanie katalogów, wystawione pliki konfiguracyjne, kopie, zrzuty, `.git`, sekrety w kodzie JS/HTML strony, przestarzałe biblioteki JS.
 - TLS przez nmap albo [testssl.sh](https://testssl.sh/), opcjonalnie [nuclei](https://github.com/projectdiscovery/nuclei).
+- Wyszukiwanie subdomen: własna lista lub plik strefy, typowe nazwy, AXFR, certyfikaty z poprzednich skanów i crt.sh (domyślnie wyłączone, bo wysyła nazwę domeny na zewnątrz). Pokazuje, czyj jest serwer, i wskazuje porzucone nazwy.
 - Poczta i DNS domeny (moduł opcjonalny): SPF, DMARC, DKIM (typowe selektory), transfer strefy (AXFR), otwarty resolver oraz – za osobnym przełącznikiem – test open relay przerywany przed wysłaniem jakiejkolwiek wiadomości.
 - Wagi zależne od kontekstu skanu (`auto`, `internet`, `lan`).
 
@@ -41,7 +42,7 @@ konkretną instrukcję naprawy i polecenie „sprawdź sam” (curl / openssl / 
 
 - Linux (Linux Mint / Ubuntu / Debian), Python 3.9+, nmap 7.80+
 - Edycja desktop: GTK 3 dla Pythona (`python3-gi`, `gir1.2-gtk-3.0`) – instalator doinstaluje brakujące pakiety
-- `python3-dnspython` dla modułu poczty i DNS – oba instalatory go doinstalują
+- `python3-dnspython` dla modułu poczty i DNS oraz wyszukiwania subdomen – oba instalatory go doinstalują
 - Opcjonalnie: testssl.sh, nuclei
 - Root (albo uprawnienia nmapa) do wykrywania systemu i skanu UDP
 
@@ -66,6 +67,7 @@ Kod to na razie płaski zestaw modułów (refaktor na pakiet jest zaplanowany).
 | `netaudit_exposure.py` | Testy ekspozycji WWW, maskowanie sekretów, skan kodu strony, biblioteki JS |
 | `netaudit_fingerprint.py` | Rozpoznawanie produktów, Shodan InternetDB |
 | `netaudit_maildns.py` | Poczta i DNS domeny (SPF, DMARC, DKIM, AXFR, otwarty resolver, open relay) przez dnspython |
+| `netaudit_subdomains.py` | Wyszukiwanie subdomen: skąd pochodzą nazwy, dokąd prowadzą i czyje to serwery |
 | `netaudit_external.py` | Integracja testssl.sh i nuclei |
 | `netaudit_report.py` | Raport HTML, instrukcje naprawy i weryfikacji |
 | `netaudit_brand.py` | Logo jako SVG w kodzie (raport HTML, GUI); pliki do README i ikona aplikacji są w `docs/assets/` |

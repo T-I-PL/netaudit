@@ -806,14 +806,15 @@ def main():
     print_summary(findings, hosts)
     meta = {"date": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "targets": a.targets or a.from_xml,
             "app_version": VERSION}
-    write_html(prefix + ".html", findings, hosts, meta)
+    html = prefix + ".html" if a.output else i18n.html_name(prefix)      # a name given by the user stays as it is
+    write_html(html, findings, hosts, meta)
     with open(prefix + ".json", "w", encoding="utf-8") as fh:
         json.dump({"meta": meta, "findings": findings,
                    "hosts": [{k: v for k, v in h.items() if k not in ("hostscripts", "sites")} |
                              {"ports": [{k: v for k, v in p.items() if k != "scripts"} for p in h["ports"]]}
                              for h in hosts.values()]},
                   fh, ensure_ascii=False, indent=2)
-    print(f"\n[+] Raport: {prefix}.html  |  {prefix}.json")
+    print(f"\n[+] Raport: {html}  |  {prefix}.json")
 
 
 if __name__ == "__main__":

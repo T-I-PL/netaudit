@@ -19,7 +19,7 @@ Both editions share the same scan engine, rules and history format, so their res
 
 | Edition | What it is | Install |
 |---|---|---|
-| **Desktop** (Linux, GTK) | Window app with Scan / Results / Hosts tabs, profiles, history, trend, HTML reports | `bash install.sh` |
+| **Desktop** (Linux, GTK) | Window app with Scan / Domains / Results / Hosts tabs, profiles, history, trend, HTML reports | `bash install.sh` |
 | **Server** (CLI + systemd) | Scans from the terminal or on a schedule, reports written to a directory, change summaries, notification hook | `sudo bash install-server.sh` – see [docs/README_SERVER.en.md](docs/README_SERVER.en.md) |
 
 The UI, reports and all texts are available in **Polish and English**.
@@ -31,6 +31,7 @@ The UI, reports and all texts are available in **Polish and English**.
 - CVE matching against a **local** database (NVD JSON 2.0 + CISA KEV + EPSS + endoflife.date) – the scanned network is never sent to third-party services.
 - Web exposure: directory listing, exposed config files, backups, dumps, `.git`, secrets in client-side JS/HTML, outdated JS libraries.
 - TLS via nmap or [testssl.sh](https://testssl.sh/), optional [nuclei](https://github.com/projectdiscovery/nuclei).
+- Subdomain search: your own list or zone file, common names, AXFR, certificates from earlier scans and crt.sh (off by default, because it sends the domain name outside). Shows whose server a name points to and highlights abandoned names.
 - Domain mail and DNS (optional module): SPF, DMARC, DKIM (common selectors), zone transfer (AXFR), open resolver and – behind a separate switch – an open relay test that stops before sending any message.
 - Severity adjusted to the scan context (`auto`, `internet`, `lan`).
 
@@ -41,7 +42,7 @@ a concrete fix and a "verify yourself" command (curl / openssl / testssl / nmap)
 
 - Linux (Linux Mint / Ubuntu / Debian), Python 3.9+, nmap 7.80+
 - Desktop edition: GTK 3 bindings (`python3-gi`, `gir1.2-gtk-3.0`) – the installer adds missing packages
-- `python3-dnspython` for the mail/DNS module – both installers add it
+- `python3-dnspython` for the mail/DNS module and the subdomain search – both installers add it
 - Optional: testssl.sh, nuclei
 - Root (or nmap capabilities) for OS detection and UDP scans
 
@@ -66,6 +67,7 @@ The code is currently a flat set of modules (a package refactor is planned).
 | `netaudit_exposure.py` | Web exposure tests, secret redaction, client-code scan, JS libraries |
 | `netaudit_fingerprint.py` | Product fingerprinting, Shodan InternetDB |
 | `netaudit_maildns.py` | Domain mail/DNS checks (SPF, DMARC, DKIM, AXFR, open resolver, open relay) via dnspython |
+| `netaudit_subdomains.py` | Subdomain search: where names come from, where they point and whose servers they are |
 | `netaudit_external.py` | testssl.sh and nuclei integration |
 | `netaudit_report.py` | HTML report, fix and verification instructions |
 | `netaudit_brand.py` | Logo as inline SVG (HTML report, GUI); files for the READMEs and the app icon are in `docs/assets/` |
