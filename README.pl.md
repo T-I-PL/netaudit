@@ -9,7 +9,8 @@ Lokalny skaner bezpieczeństwa sieci i serwerów oparty na [nmapie](https://nmap
 Szuka podatnych i przestarzałych urządzeń w sieci LAN oraz błędów konfiguracji na serwerach wystawionych
 do internetu (aplikacje WWW za reverse proxy, panele NAS na niestandardowych portach, serwery pocztowe…).
 
-NetAudit **nie loguje się do skanowanych hostów** – pokazuje to, co widać z sieci.
+NetAudit **nie loguje się do skanowanych hostów** – pokazuje to, co widać z sieci. Jedyny wyjątek to opcjonalna
+próba domyślnych haseł przez nuclei, domyślnie wyłączona.
 
 *English version: [README.md](README.md).*
 
@@ -91,7 +92,7 @@ Podkatalogi: `scans/` (historia, JSON), `raw/` (surowe logi nmapa), `reports/` (
 
 ## Rozwój
 
-Kod to na razie płaski zestaw modułów (refaktor na pakiet jest zaplanowany).
+Kod to na razie płaski zestaw modułów (przejście na pakiet jest rozważane).
 
 | Plik | Odpowiedzialność |
 |---|---|
@@ -143,4 +144,4 @@ Autor: Bartłomiej Nitka. Prawa autorskie © 2026 T&I Bartłomiej Nitka.
 Kod jest udostępniony na licencji [MIT](LICENSE). Nazwy i logo NetAudit oraz T&I **nie** są nią objęte:
 publikowane zmienione wersje muszą mieć własną nazwę i logo, zob. [TRADEMARKS.md](TRADEMARKS.md).
 
-Współpraca: [CONTRIBUTING.md](CONTRIBUTING.md). Zgłaszanie luk: [SECURITY.md](SECURITY.md).
+Plany i zakres: [ROADMAP.md](ROADMAP.md#roadmapa). Współpraca: [CONTRIBUTING.md](CONTRIBUTING.md). Zgłaszanie luk: [SECURITY.md](SECURITY.md).

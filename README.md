@@ -9,7 +9,8 @@ A local network and server security scanner built on top of [nmap](https://nmap.
 It looks for vulnerable and outdated devices on a LAN and for misconfigurations on servers exposed
 to the internet (web apps behind reverse proxies, NAS panels on custom ports, mail servers…).
 
-NetAudit **never logs in to the hosts it scans**: it reports what is visible from the network.
+NetAudit **does not log in to the hosts it scans**: it reports what is visible from the network. The only exception is
+the optional default-password check run by nuclei, which is off by default.
 
 *Polska wersja: [README.pl.md](README.pl.md).*
 
@@ -91,7 +92,7 @@ Subdirectories: `scans/` (history, JSON), `raw/` (raw nmap logs), `reports/` (se
 
 ## Development
 
-The code is currently a flat set of modules (a package refactor is planned).
+The code is currently a flat set of modules (moving to a package is under consideration).
 
 | File | Responsibility |
 |---|---|
@@ -143,4 +144,4 @@ Author: Bartłomiej Nitka. Copyright © 2026 T&I Bartłomiej Nitka.
 The code is released under the [MIT](LICENSE) licence. The NetAudit and T&I names and logos are **not** covered by it:
 published modified versions need their own name and logo, see [TRADEMARKS.md](TRADEMARKS.md).
 
-Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Reporting vulnerabilities: [SECURITY.md](SECURITY.md).
+Plans and scope: [ROADMAP.md](ROADMAP.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Reporting vulnerabilities: [SECURITY.md](SECURITY.md).

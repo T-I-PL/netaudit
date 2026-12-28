@@ -29,6 +29,7 @@ PACKAGE_FILES = [
     "TRADEMARKS.md",         # names and logos are not under MIT
     "CONTRIBUTING.md",       # linked from the READMEs
     "SECURITY.md",
+    "ROADMAP.md",
     "README.md",
     "README.pl.md",
     "CHANGELOG.md",
