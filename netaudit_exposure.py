@@ -335,7 +335,7 @@ MAX_DIRS = 24
 
 # (ścieżka, regex potwierdzający treść, waga, tytuł, opis)
 GENERIC_FILES = [
-    ("/.env", r"^\s*[A-Z][A-Z0-9_]{2,}\s*=", "KRYTYCZNE", "Plik .env dostępny z sieci",
+    ("/.env", r"^[ \t]*[A-Z][A-Z0-9_]{2,}[ \t]*=", "KRYTYCZNE", "Plik .env dostępny z sieci",
      "Plik konfiguracyjny aplikacji – zwykle zawiera hasła do bazy i klucze API."),
     ("/.git/HEAD", r"^ref: refs/", "WYSOKIE", "HTTP: repozytorium .git dostępne z sieci",
      "Z katalogu .git da się odtworzyć kod strony razem z historią."),
@@ -350,7 +350,7 @@ GENERIC_FILES = [
 # Pliki konfiguracyjne, kopie i zrzuty, które przez błędną konfigurację serwera (brak blokady plików ukrytych,
 # AllowOverride None, kopie zostawione przez edytor lub skrypt backupu) trafiają do internetu – niezależnie od aplikacji.
 # (ścieżki, regex potwierdzający treść, waga, tytuł, opis, tekst=True gdy odpowiedź nie może być stroną HTML)
-_ENV = r"^\s*[A-Z][A-Z0-9_]{2,}\s*="
+_ENV = r"^[ \t]*[A-Z][A-Z0-9_]{2,}[ \t]*="
 _PHPCFG = r"<\?php|define\s*\(\s*['\"]DB_|\$db_?pass|password\s*[=>]"
 _SECRET = (r"""["']?(password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token|"""
            r"""connectionstring|db_pass\w*|private[_-]?key)["']?\s*[:=]\s*["']?[^\s"',}]{3,}""")
@@ -362,7 +362,7 @@ CONFIG_FILES = [
      r"\{SHA\}[A-Za-z0-9+/]{27}=|[./0-9A-Za-z]{13})\s*\n?)+\s*\Z", "KRYTYCZNE",
      "Plik z hasłami serwera WWW dostępny (.htpasswd)",
      "Skróty haseł do chronionych katalogów – można je łamać offline.", True),
-    (["/.htaccess"], r"^\s*(RewriteEngine\s+(on|off)|RewriteRule\s+\S+\s+\S+|Options\s+[-+]?\w|Deny\s+from|"
+    (["/.htaccess"], r"^[ \t]*(RewriteEngine\s+(on|off)|RewriteRule\s+\S+\s+\S+|Options\s+[-+]?\w|Deny\s+from|"
      r"Allow\s+from|Require\s+(all|ip|valid-user)|AuthType\s+\w|AuthUserFile\s+/|<IfModule\s|<Files(Match)?\s|"
      r"php_(value|flag)\s|SetEnv\s|ErrorDocument\s+\d{3})", "ŚREDNIE", "Pliki ukryte serwera dostępne (.htaccess)",
      "Serwer nie blokuje plików zaczynających się od kropki – brak reguły <FilesMatch \"^\\.\">. Ujawnia "
