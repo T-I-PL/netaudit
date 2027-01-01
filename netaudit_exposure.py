@@ -139,7 +139,7 @@ JS_LIBS = [
      [rf"axios/{VER}"]),
     ("Underscore.js", ["underscore", "underscore.js"],
      [rf"underscore[.-]{VER}(?:\.min)?\.js"], []),
-    ("AngularJS", ["angular.js", "angularjs"], [], [rf"angular.*?full:\s*[\"']{VER}"]),
+    ("AngularJS", ["angular.js", "angularjs"], [], [rf"angular.{{0,256}}?full:\s*[\"']{VER}"]),
 ]
 JS_LIBS = [(n, p, [re.compile(x, re.I) for x in fx], [re.compile(x, re.I) for x in cx]) for n, p, fx, cx in JS_LIBS]
 
