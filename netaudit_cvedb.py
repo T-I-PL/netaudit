@@ -72,8 +72,20 @@ class Cancelled(Exception):
 PRE = {"alpha", "beta", "rc", "pre", "dev", "preview"}
 
 
+def valid_version(value):
+    return isinstance(value, str) and 0 < len(value) <= 128
+
+
 def _tok(s):
-    return [int(t) if t.isdigit() else t for t in re.findall(r"\d+|[a-z]+", (s or "").lower())]
+    # Porównujemy liczby po długości i cyfrach bez konwersji nieograniczonych danych na int.
+    tokens = []
+    for t in re.findall(r"[0-9]+|[a-z]+", (s or "").lower()):
+        if t.isdigit():
+            digits = t.lstrip("0")
+            tokens.append((len(digits), digits))
+        else:
+            tokens.append(t)
+    return tokens
 
 
 def vercmp(a, b):
@@ -82,7 +94,7 @@ def vercmp(a, b):
     for x, y in zip(ta, tb):
         if x == y:
             continue
-        if isinstance(x, int) and isinstance(y, int):
+        if isinstance(x, tuple) and isinstance(y, tuple):
             return -1 if x < y else 1
         if isinstance(x, str) and isinstance(y, str):
             if (x in PRE) != (y in PRE):
@@ -104,6 +116,8 @@ def _generic(v):
 
 def version_matches(ver, v, u, vsi, vse, vei, vee):
     """Czy wykryta wersja `ver` pasuje do wpisu konfiguracji NVD."""
+    if not valid_version(ver):
+        return False
     if not _generic(v):
         if vercmp(v, ver) == 0:
             return True
@@ -445,7 +459,7 @@ class CveDB:
             if part == "o" and vendor.lower() in GENERAL_OS_VENDORS:
                 continue
             ver = self._pick_version(cver, cupd, svc_version)
-            if not ver:
+            if not valid_version(ver):
                 continue
             for row in self.con.execute(
                     "SELECT cve,version,upd,vsi,vse,vei,vee FROM cpe_match WHERE vendor=? AND product=?",
@@ -456,7 +470,7 @@ class CveDB:
 
     def lookup_product(self, product, version):
         """Dopasowanie po samej nazwie produktu (np. wtyczki WordPress, gdzie producent jest nieznany)."""
-        if not version or not self._has_index("ix_p"):
+        if not valid_version(version) or not self._has_index("ix_p"):
             return []
         found = set()
         for row in self.con.execute(

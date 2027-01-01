@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- Oversized library versions are skipped and numeric components are compared without converting them to integers.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

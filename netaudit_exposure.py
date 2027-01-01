@@ -20,6 +20,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 import urllib.error
 import urllib.request
 
+from netaudit_cvedb import valid_version
 from netaudit_fingerprint import UA, _ctx, fetch
 
 
@@ -161,7 +162,7 @@ def detect_js_libs(sources):
                     if m:
                         ver = m.group(1)
                         break
-            if ver and (name, ver) not in seen:
+            if valid_version(ver) and (name, ver) not in seen:
                 seen.add((name, ver))
                 out.append({"name": name, "products": products, "version": ver,
                             "loc": src if src == "/" or not src.startswith("http") else src})

@@ -669,6 +669,8 @@ class ScanJob(threading.Thread):
                         findings += fp.shodan_findings(h, shodan[key], db)
                 for f in libmarks:                       # przestarzałe biblioteki JS → CVE
                     lib = f["lib"]
+                    if not cdb.valid_version(lib.get("version")):
+                        continue
                     hits = []
                     if use_local and db is not None:
                         for prod in lib["products"]:
