@@ -73,3 +73,24 @@ def test_closing_the_window_does_not_store_a_broken_layout(window, tmp_path):
     if path.exists():
         for table in json.loads(path.read_text(encoding="utf-8")).get("columns", {}).values():
             assert len(table["order"]) > 3
+
+
+@pytest.mark.parametrize("checks", [(False,), (True, False), (True, True)])
+def test_grant_rechecks_system_path_before_invoking_pkexec(monkeypatch, checks):
+    from types import SimpleNamespace
+
+    errors, requests = [], []
+    results = iter(checks)
+    monkeypatch.setattr(core, "trusted_nmap", lambda: next(results))
+    monkeypatch.setattr(gui.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
+    monkeypatch.setattr(gui.GLib, "idle_add", lambda fn, rc: fn(rc))
+    monkeypatch.setattr(gui.subprocess, "run",
+                        lambda cmd: requests.append(cmd) or SimpleNamespace(returncode=0))
+    stub = SimpleNamespace(error=errors.append, refresh_privileges=lambda: None, privileged=True)
+    gui.MainWindow.on_grant_caps(stub, None, None)
+    if all(checks):
+        assert requests == [["/usr/bin/pkexec", "/usr/sbin/setcap", gui.CAPS, "/usr/bin/nmap"]]
+        assert not errors
+    else:
+        assert not requests
+        assert errors

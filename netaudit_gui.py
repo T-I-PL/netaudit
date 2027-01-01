@@ -111,7 +111,7 @@ APP_ID = "pl.netaudit.App"
 REPO_URL = "https://github.com/T-I-PL/netaudit"
 COMPANY_URL = "https://tandi.pl/"
 from netaudit_core import (SCAN_DIR, RAW_DIR,  # noqa: E402
-                           nmap_path, nmap_privileged, ipkey, list_scans,
+                           nmap_privileged, ipkey, list_scans,
                            delete_scan, load_settings, save_settings, hosts_pl, num,
                            fmt_duration, load_profiles, save_profiles, profile_params, build_host_index,
                            is_v6, trend_rows, report_meta)
@@ -761,20 +761,23 @@ class MainWindow(Gtk.ApplicationWindow):
         self.update_form_sensitivity()
 
     def on_grant_caps(self, bar, resp):
-        nm = nmap_path()
-        if not nm:
-            self.error("Nie znaleziono programu nmap. Zainstaluj go poleceniem: sudo apt install nmap")
+        if not core.trusted_nmap():
+            self.error("Uprawnienia można nadać tylko zaufanemu programowi /usr/bin/nmap. Sprawdź instalację i PATH.")
             return
 
         def work():
-            rc = subprocess.run(["pkexec", "setcap", CAPS, nm]).returncode
+            rc = 1
+            if core.trusted_nmap():
+                try:
+                    rc = subprocess.run(["/usr/bin/pkexec", "/usr/sbin/setcap", CAPS, core.SYSTEM_NMAP]).returncode
+                except OSError:
+                    pass
             GLib.idle_add(done, rc)
 
         def done(rc):
             self.refresh_privileges()
             if rc != 0 or not self.privileged:
-                self.error("Nie udało się nadać uprawnień. Możesz to zrobić ręcznie:\n\n"
-                           f"sudo setcap {CAPS} {nm}")
+                self.error("Nie udało się nadać uprawnień systemowemu programowi nmap.")
 
         threading.Thread(target=work, daemon=True).start()
 

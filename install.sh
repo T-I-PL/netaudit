@@ -26,9 +26,9 @@ if [[ "$1" == "--uninstall" ]]; then
 fi
 
 missing=()
-command -v nmap >/dev/null || missing+=(nmap)
+[[ -x /usr/bin/nmap ]] || missing+=(nmap)
 python3 -c "import gi; gi.require_version('Gtk','3.0')" 2>/dev/null || missing+=(python3-gi gir1.2-gtk-3.0)
-command -v setcap >/dev/null || missing+=(libcap2-bin)
+[[ -x /usr/sbin/setcap && -x /usr/sbin/getcap ]] || missing+=(libcap2-bin)
 command -v unzip >/dev/null || missing+=(unzip)
 command -v curl >/dev/null || missing+=(curl)
 python3 -c "import dns.resolver" 2>/dev/null || missing+=(python3-dnspython)   # moduł poczta/DNS · mail/DNS module
@@ -71,13 +71,31 @@ StartupWMClass=pl.netaudit.App
 DESK
 update-desktop-database "$(dirname "$DESKTOP")" 2>/dev/null || true
 
-NMAP="$(readlink -f "$(command -v nmap)")"
-if ! getcap "$NMAP" 2>/dev/null | grep -q cap_net_raw; then
+# Uprawnień nie nadajemy plikowi wybranemu przez PATH.
+trusted_nmap() {
+  local path uid mode
+  [[ "$(/usr/bin/readlink -f -- "$(command -v nmap)")" == /usr/bin/nmap ]] || return 1
+  for path in / /usr /usr/bin /usr/bin/nmap; do
+    [[ ! -L "$path" ]] || return 1
+    read -r uid mode < <(/usr/bin/stat -c '%u %a' -- "$path") || return 1
+    [[ "$uid" == 0 ]] && (( (8#$mode & 022) == 0 )) || return 1
+  done
+  [[ -f /usr/bin/nmap && -x /usr/bin/nmap ]]
+}
+
+if ! trusted_nmap; then
+  m "Pominięto nadawanie uprawnień. Sprawdź instalację /usr/bin/nmap i PATH." \
+    "Skipped the permission grant. Check the /usr/bin/nmap installation and PATH."
+elif ! /usr/sbin/getcap /usr/bin/nmap 2>/dev/null | grep -q cap_net_raw; then
   echo
   m "Rozpoznawanie systemów i skan UDP wymagają nadania nmapowi uprawnień do surowych gniazd." \
     "OS detection and UDP scanning require granting nmap raw socket permissions."
   if ask_yes "Nadać je teraz?" "Grant them now?"; then
-    sudo setcap cap_net_raw,cap_net_admin,cap_net_bind_service+eip "$NMAP" && m "Uprawnienia nadane." "Permissions granted."
+    if trusted_nmap && /usr/bin/sudo /usr/sbin/setcap cap_net_raw,cap_net_admin,cap_net_bind_service+eip /usr/bin/nmap; then
+      m "Uprawnienia nadane." "Permissions granted."
+    else
+      m "Nie udało się nadać uprawnień." "Failed to grant permissions."
+    fi
   else
     m "Pominięto – możesz to zrobić później przyciskiem w aplikacji." "Skipped – you can do it later with a button in the app."
   fi

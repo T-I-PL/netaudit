@@ -17,6 +17,7 @@ import re
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import termios
@@ -55,12 +56,32 @@ def nmap_path():
     return os.path.realpath(p) if p else None
 
 
+SYSTEM_NMAP = "/usr/bin/nmap"
+
+
+def trusted_nmap():
+    """Uprawnienia wolno nadać tylko systemowej kopii w katalogach chronionych przez roota."""
+    if nmap_path() != SYSTEM_NMAP:
+        return False
+    try:
+        for path in ("/", "/usr", "/usr/bin", SYSTEM_NMAP):
+            info = os.lstat(path)
+            if info.st_uid != 0 or info.st_mode & 0o022:
+                return False
+            if path == SYSTEM_NMAP:
+                return stat.S_ISREG(info.st_mode) and bool(info.st_mode & 0o111)
+            if not stat.S_ISDIR(info.st_mode):
+                return False
+    except OSError:
+        return False
+
+
 def nmap_privileged():
     """Czy nmap może używać surowych gniazd (root albo setcap)."""
     if os.geteuid() == 0:
         return True
     nm = nmap_path()
-    gc = shutil.which("getcap") or "/usr/sbin/getcap"
+    gc = "/usr/sbin/getcap"
     if not nm or not os.path.exists(gc):
         return False
     try:

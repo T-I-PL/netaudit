@@ -1,4 +1,6 @@
 {
+"Uprawnienia można nadać tylko zaufanemu programowi /usr/bin/nmap. Sprawdź instalację i PATH.": "Only a trusted /usr/bin/nmap can be granted permissions. Check the installation and PATH.",
+"Nie udało się nadać uprawnień systemowemu programowi nmap.": "Could not grant permissions to the system copy of nmap.",
 "\nPierwszy skan tych adresów – kolejne będą z nim porównywane.": "\nFirst scan of these addresses – later scans will be compared with it.",
 "\nSkan bez uprawnień: bez rozpoznawania systemu i bez UDP.": "\nScan without privileges: no OS detection and no UDP.",
 "\nSkan po nazwie: ": "\nScan by name: ",
@@ -536,7 +538,6 @@
 "Nie działa": "Not working",
 "Nie kasuj go (wróci przy aktualizacji aplikacji) – zablokuj regułą w vhoście Apache: <code>&lt;FilesMatch \"\\.(config|ini|sql|dist|bak)$\"&gt; Require all denied &lt;/FilesMatch&gt;</code>, potem <code>apachectl configtest &amp;&amp; systemctl reload apache2</code>. Sprawdź: <code>curl -skI https://NAZWA/web.config</code> → 403.": "Don't delete it (it will come back with the next application update) – block it with a rule in the Apache vhost: <code>&lt;FilesMatch \"\\.(config|ini|sql|dist|bak)$\"&gt; Require all denied &lt;/FilesMatch&gt;</code>, then <code>apachectl configtest &amp;&amp; systemctl reload apache2</code>. Check: <code>curl -skI https://NAME/web.config</code> → 403.",
 "Nie sprawdzaj": "Don’t check",
-"Nie udało się nadać uprawnień. Możesz to zrobić ręcznie:\n\nsudo setcap ": "Could not grant the permissions. You can do it manually:\n\nsudo setcap ",
 "Nie udało się odczytać pliku strefy: ": "Could not read the zone file: ",
 "Nie udało się odczytać pliku: ": "Could not read the file: ",
 "Nie udało się otworzyć skanu: ": "Could not open the scan: ",
