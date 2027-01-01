@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Bezpieczeństwo
+
+- Wykluczenia weryfikowane przed połączeniami obejmują aliasy nazw oraz zakresy w wielu oktetach IPv4. Niepełne wykluczenia blokują dalsze połączenia.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

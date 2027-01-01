@@ -7,6 +7,7 @@ NetAudit – scan engine without a user interface (shared by the desktop app and
 Katalog danych: $XDG_DATA_HOME/netaudit (domyślnie ~/.local/share/netaudit); wersja serwerowa ustawia
 XDG_DATA_HOME przed importem, np. na /var/lib.
 """
+import netaudit_net as net
 import concurrent.futures as cf
 import datetime as dt
 import fcntl
@@ -325,6 +326,7 @@ class ScanJob(threading.Thread):
     def __init__(self, params, privileged, on_line, on_progress, on_done, dispatch=_direct):
         super().__init__(daemon=True)
         self._ui = dispatch
+        self.scope = net.ScanScope(params.get("targets", []), params.get("exclude", []))
         self.p, self.priv = params, privileged
         self.on_line, self.on_progress, self.on_done = on_line, on_progress, on_done
         self.proc = None
@@ -736,7 +738,7 @@ class ScanJob(threading.Thread):
         out = md.check_domains(domains, servers=servers, relay=p.get("mail_relay", False),
                                extra_selectors=p.get("dkim_selectors") or [],
                                exposed=lambda ip: na.host_exposed(ip, ctx, p.get("public", True)),
-                               cancelled=lambda: self.cancelled, log=self._log, dns_hosts=dns_hosts)
+                               cancelled=lambda: self.cancelled, log=self._log, dns_hosts=dns_hosts, scope=self.scope)
         self._log(f"Czas etapu: {fmt_duration(time.time() - t0)}")
         if self.cancelled:
             raise JobCancelled()
@@ -767,7 +769,7 @@ class ScanJob(threading.Thread):
             t0 = time.time()
             try:
                 res = sd.discover(domain, own, sources, [], RAW_DIR, scans, servers or None,
-                                  log=lambda m: self._log("  " + m), cancelled=lambda: self.cancelled)
+                                  log=lambda m: self._log("  " + m), cancelled=lambda: self.cancelled, scope=self.scope)
             except sd.Cancelled:
                 raise JobCancelled() from None
             except ValueError as e:              # the rest of the scan is still worth saving

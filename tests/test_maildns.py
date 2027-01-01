@@ -508,3 +508,19 @@ def test_domain_skipped_when_dns_server_does_not_confirm_it():
     logs = []
     assert md.check_domains(["firma.pl"], res, log=logs.append, **fakes([])) == []
     assert any("brak SOA" in x for x in logs)
+
+
+@pytest.mark.parametrize("exclusion", ["192.0-1.2.9", "skip.example.com"])
+def test_mail_and_zone_followups_stop_at_the_same_boundary(monkeypatch, exclusion):
+    import netaudit_subdomains as sd
+
+    ip = "192.0.2.9"
+    monkeypatch.setattr(md.net.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 0, "", (ip, 0))])
+    res = FakeRes(DOMAIN)
+    res.a = lambda host: [ip]
+    calls = []
+    transports = fakes(calls)
+    scope = transports["scope"] = md.net.ScanScope(["192.0.2.0/24"], [exclusion])
+    md.check_domains([next(k[0] for k in DOMAIN if k[1] == "MX")], res, relay=True, log=lambda *_: None, **transports)
+    sd.names_from_axfr(next(k[0] for k in DOMAIN if k[1] == "MX"), res, lambda *_: None, transports["axfr"], scope)
+    assert calls == []

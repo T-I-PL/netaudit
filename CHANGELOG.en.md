@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Security
+
+- Connection checks honour hostname aliases and multi-octet IPv4 exclusions. Incomplete exclusions block follow-up connections.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**
