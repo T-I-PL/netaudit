@@ -438,6 +438,8 @@ def webconfig_rating(body):
 # --- przejście po listowanych katalogach: pełny spis plików, które da się pobrać
 WALK_MAX_DIRS = 150          # maks. liczba katalogów odczytanych przez listowanie (= zapytań)
 WALK_MAX_DEPTH = 6
+WALK_MAX_FILES = 4096
+WALK_MAX_PATH = 1024
 WALK_VERIFY = 12             # ile podejrzanych plików pobrać, żeby potwierdzić treść
 # kategoria -> (waga, opis, regex na ścieżkę)
 FILE_CLASSES = [
@@ -474,40 +476,55 @@ def _listing_links(body):
 
 
 def walk_listing(base, start_dirs, cancelled=lambda: False):
-    """Chodzi po katalogach z włączonym listowaniem i zbiera wszystkie widoczne pliki.
-    Zwraca (pliki, katalogi, ucięte)."""
+    """Zwraca (pliki, katalogi, ucięte). Limity obejmują całą kolejkę."""
     host = urlsplit(base).netloc
-    queue = [(d if d.endswith("/") else d + "/", 0) for d in start_dirs]
-    seen_dirs, files = set(), []
+    queue = []
+    scheduled, seen_files, files = set(), set(), []
     truncated = False
-    while queue:
+
+    def enqueue(path, depth):
+        nonlocal truncated
+        if path not in scheduled:
+            if len(scheduled) >= WALK_MAX_DIRS or depth > WALK_MAX_DEPTH:
+                truncated = True
+                return
+            scheduled.add(path)
+            queue.append((path, depth))
+
+    for d in start_dirs:
+        enqueue(d if d.endswith("/") else d + "/", 0)
+    visited = []
+    for d, depth in queue:
         if cancelled():
             break
-        d, depth = queue.pop(0)
-        if d in seen_dirs:
-            continue
-        if len(seen_dirs) >= WALK_MAX_DIRS:
-            truncated = True
-            break
-        seen_dirs.add(d)
+        visited.append(d)
         r = raw(base + d, limit=512 * 1024)
         if not r or r["status"] != 200 or not LISTING_RX.search(r["body"]):
             continue
-        for href in _listing_links(r["body"]):
-            u = urlsplit(urljoin(base + d, href))
+        for i, href in enumerate(_listing_links(r["body"])):
+            if i >= WALK_MAX_FILES + WALK_MAX_DIRS:
+                truncated = True
+                break
+            try:
+                u = urlsplit(urljoin(base + d, href))
+            except ValueError:
+                continue
             if u.netloc != host:
                 continue
             path = unquote(u.path)
-            if not path.startswith(d) or path == d:
-                continue                    # link poza bieżący katalog (np. sortowanie, rodzic)
+            if len(path) > WALK_MAX_PATH:
+                truncated = True
+                continue
+            if not path.startswith(d) or path == d or ".." in path.split("/"):
+                continue
             if path.endswith("/"):
-                if depth + 1 <= WALK_MAX_DEPTH:
-                    queue.append((path, depth + 1))
-                else:
-                    truncated = True
-            elif path not in files:
+                enqueue(path, depth + 1)
+            elif path not in seen_files:
+                seen_files.add(path)
                 files.append(path)
-    return files, sorted(seen_dirs), truncated
+                if len(files) >= WALK_MAX_FILES:
+                    return files, sorted(visited), True
+    return files, sorted(visited), truncated
 
 
 def classify_files(files):
@@ -701,7 +718,7 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
             add(sev, f"Pliki do pobrania przez listowanie katalogów: {label}",
                 f"Plików: {len(fl)}, np.: {shown}. Sprawdzono pobranie: "
                 + (", ".join(readable) if readable else "nie sprawdzano (limit)")
-                + (". Spis może być niepełny – przekroczony limit katalogów lub głębokości." if trunc else "."))
+                + (". Spis może być niepełny – przekroczony limit plików, katalogów, długości ścieżki lub głębokości." if trunc else "."))
         for f in php_src:
             hits.setdefault("Serwer nie wykonuje PHP – kod źródłowy dostępny",
                             ["KRYTYCZNE", "Skrypty PHP są oddawane jako tekst (brak lub wyłączony moduł PHP dla tego "

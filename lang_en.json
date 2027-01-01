@@ -128,6 +128,7 @@
 ". Problemy dotyczą ": ". Issues affect ",
 ". Rozmowę przerwano przed wysłaniem treści (bez DATA) – żadna wiadomość nie wyszła.": ". The conversation was ended before any content was sent (no DATA) – no message left the server.",
 ". Skaner ich NIE odpytywał (mogłyby zmienić dane). Sprawdź ręcznie, czy odpowiadają bez logowania i czy autoryzacja jest po stronie serwera, a nie tylko w przeglądarce.": ". The scanner did NOT query them (they could change data). Check by hand whether they respond without logging in and whether authorization is on the server, not only in the browser.",
+". Spis może być niepełny – przekroczony limit plików, katalogów, długości ścieżki lub głębokości.": ". The list may be incomplete – a file, directory, path length or depth limit was reached.",
 ". Spis może być niepełny – przekroczony limit katalogów lub głębokości.": ". The list may be incomplete – the directory or depth limit was reached.",
 ". Sprawdzono pobranie: ": ". Download verified: ",
 ". Sprawdź pisownię albo serwer DNS.": ". Check the spelling or the DNS server.",
