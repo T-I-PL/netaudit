@@ -834,7 +834,7 @@ def report_basename(scan):
     who = scan.get("name") or "_".join(scan.get("targets", []))
     when = (scan.get("started") or "")[:16].replace("T", "_").replace(":", "") or \
         (scan.get("date") or "").replace(" ", "_").replace(":", "")
-    return f"{safe_name(who)}_{when}"
+    return f"{safe_name(who)}_{safe_name(when)}"
 
 
 def host_report_basename(e):

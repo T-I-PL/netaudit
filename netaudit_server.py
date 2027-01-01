@@ -10,6 +10,7 @@ a pliki z historii (scans/*.json) i profile (profiles.json) można przenosić mi
 Dane:        /var/lib/netaudit (root) albo ~/.local/share/netaudit; zmiana: --data KATALOG
 Konfiguracja: /etc/netaudit/server.json (opcjonalna); zmiana: --config PLIK
 """
+import netaudit_storage as storage
 import argparse
 import datetime as dt
 import fcntl
@@ -17,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -83,6 +85,7 @@ def load_config(argv):
 CFG = load_config(sys.argv[1:])
 
 import netaudit as na  # noqa: E402
+import netaudit_report as report
 import netaudit_core as core  # noqa: E402
 import netaudit_cvedb as cdb  # noqa: E402
 import netaudit_external as ext  # noqa: E402
@@ -105,7 +108,7 @@ def stamp():
 
 def slug(s):
     s = re.sub(r"[^\w.-]+", "_", s.strip(), flags=re.UNICODE).strip("_")
-    return s[:60] or "skan"
+    return s[:60].strip(".") or "skan"
 
 
 # ---------------------------------------------------------------------------
@@ -279,35 +282,57 @@ def summary_text(scan, ch, paths):
 def write_reports(scan, scans=None, dest=None):
     """Raport(y) HTML + podsumowanie zmian. Zwraca (katalog, ścieżki raportów, zmiany, plik podsumowania)."""
     scans = scans if scans is not None else core.list_scans()
-    base = dest or os.path.join(CFG["reports"], slug(scan.get("name") or "_".join(scan["targets"])),
-                                scan["started"][:19].replace("T", "_").replace(":", ""))
-    os.makedirs(base, exist_ok=True)
+    if dest:
+        # --out może wskazywać istniejący katalog użytkownika. Nie zmieniaj jego uprawnień.
+        base = os.path.abspath(dest)
+        with storage.directory(base, private=False) as fd:
+            info = os.fstat(fd)
+            if stat.S_IMODE(info.st_mode) != 0o700 or info.st_uid != os.geteuid():
+                raise PermissionError("Wybierz prywatny katalog raportu (0700)")
+    else:
+        root = CFG["reports"]
+        profile = os.path.join(root, slug(scan.get("name") or "_".join(scan["targets"])))
+        suffixes = (".html", ".json", ".txt")
+        if root == os.path.join(core.DATA_DIR, "reports"):
+            storage.private_dir(core.DATA_DIR)
+            storage.secure_tree(root, depth=2, suffixes=suffixes)
+        else:
+            # Nie zmieniaj praw do całego udziału wskazanego w konfiguracji.
+            with storage.directory(root, private=False) as fd:
+                info = os.fstat(fd)
+                if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+                    raise PermissionError("Wybierz prywatny katalog raportu (0700)")
+            storage.secure_tree(profile, depth=1, suffixes=suffixes)
+        stamp = dt.datetime.fromisoformat(scan["started"]).strftime("%Y-%m-%d_%H%M%S")
+        base = os.path.join(profile, stamp)
+        storage.private_dir(profile)
+        storage.private_dir(base)
     hosts = {h["ip"]: h for h in scan["hosts"]}
     meta = core.report_meta(scan, scans)
     paths = []
     first = i18n.lang()
-    for lg in CFG["langs"]:
-        i18n.set_lang(lg)
-        path = os.path.join(base, i18n.html_name(core.report_basename(scan)))
-        na.write_html(path, scan["findings"], hosts, meta)
-        paths.append(path)
-    i18n.set_lang(first)
+    try:
+        for lg in CFG["langs"]:
+            i18n.set_lang(lg)
+            path = os.path.join(base, i18n.html_name(core.report_basename(scan)))
+            with storage.writer(path) as fh:
+                fh.write(i18n.T_html(report.build_html(scan["findings"], hosts, meta)))
+            paths.append(path)
+    finally:
+        i18n.set_lang(first)
     ch = changes(scan, previous_scan(scan, scans))
     txt = T(summary_text(scan, ch, paths))
     summary = os.path.join(base, "zmiany.txt" if CFG["langs"][0] == "pl" else "changes.txt")
-    with open(summary, "w", encoding="utf-8") as fh:
+    with storage.writer(summary) as fh:
         fh.write(txt)
-    with open(os.path.join(base, "skan.json" if CFG["langs"][0] == "pl" else "scan.json"), "w",
-              encoding="utf-8") as fh:
+    filename = "skan.json" if CFG["langs"][0] == "pl" else "scan.json"
+    with storage.writer(os.path.join(base, filename)) as fh:
         json.dump(scan, fh, ensure_ascii=False, indent=1)
-    # „ostatni” → najnowszy raport tych celów
-    link = os.path.join(os.path.dirname(base), "ostatni" if CFG["langs"][0] == "pl" else "latest")
-    try:
-        if os.path.islink(link) or os.path.exists(link):
-            os.remove(link)
-        os.symlink(os.path.basename(base), link)
-    except OSError:
-        pass
+    if not dest:
+        try:
+            storage.latest_link(profile, "ostatni" if CFG["langs"][0] == "pl" else "latest", stamp)
+        except OSError:
+            pass  # nie wszystkie udziały obsługują dowiązania
     return base, paths, ch, summary
 
 
@@ -428,7 +453,7 @@ def cmd_scan(a):
         scans = core.list_scans()
         base, paths, ch, summary = write_reports(scan, scans)
         removed = prune(scan["target_key"], int(a.keep if a.keep is not None else CFG.get("keep") or 0))
-    with open(summary, encoding="utf-8") as fh:
+    with storage.read_private(summary) as fh:
         print(fh.read(), end="")
     if removed:
         out(f"Usunięto starsze skany z historii: {removed}")
@@ -603,7 +628,7 @@ def cmd_report(a):
     if not s:
         raise SystemExit(T(f"[!] Nie ma skanu {V(a.scan_id)}. Lista: netaudit-server history"))
     base, paths, ch, summary = write_reports(s, scans, dest=a.out)
-    with open(summary, encoding="utf-8") as fh:
+    with storage.read_private(summary) as fh:
         print(fh.read(), end="")
     return 0
 
@@ -858,7 +883,10 @@ def main():
         return 0
     if a.cmd == "schedule" and a.action in ("set", "remove") and not a.profile:
         ap.error(T("podaj profil"))
-    return a.fn(a)
+    try:
+        return a.fn(a)
+    except (OSError, ValueError) as e:
+        raise SystemExit("[!] " + T(str(e))) from None
 
 
 if __name__ == "__main__":

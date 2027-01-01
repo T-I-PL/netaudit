@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Security
+
+- Report writes do not follow links. An existing --out directory must belong to the user and have mode 0700.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

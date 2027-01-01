@@ -1,4 +1,10 @@
 {
+"Wybierz prywatny katalog raportu (0700)": "Choose a private report directory (0700)",
+"Niepoprawny plik danych": "Invalid data file",
+"Niepoprawna nazwa pliku": "Invalid file name",
+"Niepoprawny katalog danych": "Invalid data directory",
+"Nie można ustawić prywatnych uprawnień": "Cannot set private permissions",
+"Nieprawidłowy właściciel danych": "Invalid data owner",
 "\nPierwszy skan tych adresów – kolejne będą z nim porównywane.": "\nFirst scan of these addresses – later scans will be compared with it.",
 "\nSkan bez uprawnień: bez rozpoznawania systemu i bez UDP.": "\nScan without privileges: no OS detection and no UDP.",
 "\nSkan po nazwie: ": "\nScan by name: ",
