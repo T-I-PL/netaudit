@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Naprawiono
+
+- Niepoprawne oceny CVSS w nowych i istniejących bazach są oznaczane jako nieznane. Zachowujemy informacje o KEV.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

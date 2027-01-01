@@ -175,13 +175,24 @@ def iter_feed(path, key="vulnerabilities"):
 # ---------------------------------------------------------------------------
 # Import
 # ---------------------------------------------------------------------------
+def cvss_score(value):
+    """Tylko liczby ze skali CVSS. Porównanie zakresu odrzuca także NaN i nieskończoność."""
+    return value if type(value) in (int, float) and 0 <= value <= 10 else None
+
+
 def _cvss(metrics):
+    if not isinstance(metrics, dict):
+        return None, None
     for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV40", "cvssMetricV2"):
-        arr = (metrics or {}).get(key) or []
-        if arr:
-            pick = next((x for x in arr if x.get("type") == "Primary"), arr[0])
-            d = pick.get("cvssData", {})
-            return d.get("baseScore"), d.get("version")
+        arr = metrics.get(key)
+        if not isinstance(arr, list):
+            continue
+        candidates = [x for x in arr if isinstance(x, dict) and isinstance(x.get("cvssData"), dict)]
+        if candidates:
+            pick = next((x for x in candidates if x.get("type") == "Primary"), candidates[0])
+            data = pick["cvssData"]
+            version = data.get("version")
+            return cvss_score(data.get("baseScore")), version if isinstance(version, str) else None
     return None, None
 
 
@@ -482,7 +493,7 @@ class CveDB:
                     f"SELECT c.id, c.score, c.cvss_ver, c.summary, k.added, k.ransomware, e.score, e.pct "
                     f"FROM cve c LEFT JOIN kev k ON k.cve=c.id LEFT JOIN epss e ON e.cve=c.id "
                     f"WHERE c.id IN ({q})", part):
-                out.append({"id": cid, "score": score, "cvss_ver": sver, "summary": summ,
+                out.append({"id": cid, "score": cvss_score(score), "cvss_ver": sver, "summary": summ,
                             "kev": kadded is not None, "ransomware": (rans or "").lower() == "known",
                             "epss": ep, "epss_pct": pct})
         self._add_products(out)
@@ -524,7 +535,7 @@ class CveDB:
             "JOIN cpe_match m ON m.cve=k.cve LEFT JOIN cve c ON c.id=k.cve WHERE " + " AND ".join(cond)
             + " ORDER BY k.added DESC", args).fetchall()
         return [{"id": r[0], "added": r[1], "ransomware": (r[2] or "").lower() == "known", "name": r[3],
-                 "score": r[4]} for r in rows]
+                 "score": cvss_score(r[4])} for r in rows]
 
     def eol_status(self, slug, version):
         """Zwraca {cycle, eol, latest, ended} dla najdłuższej gałęzi pasującej do wersji, albo None."""
@@ -564,7 +575,7 @@ def cve_rows(hits, cvedb=None):
                             h[k] = v
             except Exception:  # noqa: BLE001
                 pass
-    rows = [{"id": h["id"], "score": h.get("score"), "product": h.get("product") or "",
+    rows = [{"id": h["id"], "score": cvss_score(h.get("score")), "product": h.get("product") or "",
              "summary": (h.get("summary") or "")[:400], "kev": bool(h.get("kev")),
              "ransomware": bool(h.get("ransomware")), "epss": h.get("epss")} for h in by_id.values()]
     rows.sort(key=lambda r: (not r["kev"], -(r["score"] or 0), -(r["epss"] or 0), r["id"]))

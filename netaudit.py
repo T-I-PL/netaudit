@@ -34,7 +34,7 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-from netaudit_cvedb import cve_rows
+from netaudit_cvedb import cve_rows, cvss_score
 
 # ---------------------------------------------------------------------------
 # Reguły
@@ -625,44 +625,57 @@ def analyze_web(p, pid, sc, add, cvedb, min_cvss):
         add("ŚREDNIE", pid, "WordPress: można wyliczyć nazwy użytkowników", ", ".join(users[:10]))
 
 
-def add_local_cve_findings(add, pid, svc_str, hits, min_cvss):
-    """Znaleziska z lokalnej bazy CVE (NVD + CISA KEV + EPSS)."""
-    def ep(h):
-        return f", EPSS {h['epss'] * 100:.0f}%" if h.get("epss") is not None else ""
-
+def _rank_cves(hits, min_cvss):
+    hits = [dict(h, score=cvss_score(h.get("score"))) for h in hits]
     kev = sorted((h for h in hits if h["kev"]), key=lambda h: -(h["score"] or 0))
     rest = [h for h in hits if not h["kev"] and (h["score"] or 0) >= min_cvss]
     rest.sort(key=lambda h: (-(h.get("epss") or 0), -(h["score"] or 0)))
+    return kev, rest
+
+
+def _cve_label(h):
+    ep = f", EPSS {h['epss'] * 100:.0f}%" if h.get("epss") is not None else ""
+    score = h["score"] if h["score"] is not None else "?"
+    return f"{h['id']} (CVSS {score}{ep})"
+
+
+def _top_score(hits):
+    return max((h["score"] for h in hits if h["score"] is not None), default=None)
+
+
+def _cvss_severity(score):
+    score = score or 0
+    return "KRYTYCZNE" if score >= 9 else "WYSOKIE" if score >= 7 else "ŚREDNIE" if score >= 4 else "NISKIE"
+
+
+def add_local_cve_findings(add, pid, svc_str, hits, min_cvss):
+    """Znaleziska z lokalnej bazy CVE (NVD + CISA KEV + EPSS)."""
+    kev, rest = _rank_cves(hits, min_cvss)
     if kev:
         rans = any(h["ransomware"] for h in kev)
         add("KRYTYCZNE", pid, "Podatność aktywnie wykorzystywana przez atakujących (CISA KEV)",
-            f"{svc_str} — " + ", ".join(f"{h['id']} (CVSS {h['score'] or '?'}{ep(h)})" for h in kev[:5])
+            f"{svc_str} — " + ", ".join(_cve_label(h) for h in kev[:5])
             + (" — używana w kampaniach ransomware" if rans else ""), cves=cve_rows(kev))
     if rest:
-        top = max(h["score"] or 0 for h in rest)
-        sev = "KRYTYCZNE" if top >= 9 else "WYSOKIE" if top >= 7 else "ŚREDNIE" if top >= 4 else "NISKIE"
+        top = _top_score(rest)
+        sev = _cvss_severity(top)
         add(sev, pid, "Znane podatności dla wykrytej wersji",
-            f"{svc_str} — {len(rest)} CVE, max CVSS {top}: "
-            + ", ".join(f"{h['id']} (CVSS {h['score']}{ep(h)})" for h in rest[:5]), cves=cve_rows(rest))
+            f"{svc_str} — {len(rest)} CVE, max CVSS {top if top is not None else '?'}: "
+            + ", ".join(_cve_label(h) for h in rest[:5]), cves=cve_rows(rest))
 
 
 def jslib_findings(add, pid, lib_str, hits, min_cvss):
     """Znalezisko dla przestarzałej biblioteki JS (CVE z lokalnej bazy, jak dla usług)."""
-    def ep(h):
-        return f", EPSS {h['epss'] * 100:.0f}%" if h.get("epss") is not None else ""
-
-    kev = sorted((h for h in hits if h["kev"]), key=lambda h: -(h["score"] or 0))
-    rest = [h for h in hits if not h["kev"] and (h["score"] or 0) >= min_cvss]
-    rest.sort(key=lambda h: (-(h.get("epss") or 0), -(h["score"] or 0)))
+    kev, rest = _rank_cves(hits, min_cvss)
     pool = kev + rest
     if not pool:
         return
-    top = max(h["score"] or 0 for h in pool)
-    sev = "KRYTYCZNE" if (kev or top >= 9) else "WYSOKIE" if top >= 7 else "ŚREDNIE" if top >= 4 else "NISKIE"
+    top = _top_score(pool)
+    sev = "KRYTYCZNE" if kev else _cvss_severity(top)
     tag = " — aktywnie wykorzystywana (CISA KEV)" if kev else ""
     add(sev, pid, "Przestarzała biblioteka JS z podatnościami",
-        f"{lib_str} — {len(pool)} CVE, max CVSS {top}{tag}: "
-        + ", ".join(f"{h['id']} (CVSS {h['score'] or '?'}{ep(h)})" for h in pool[:5]), cves=cve_rows(pool))
+        f"{lib_str} — {len(pool)} CVE, max CVSS {top if top is not None else '?'}{tag}: "
+        + ", ".join(_cve_label(h) for h in pool[:5]), cves=cve_rows(pool))
 
 
 
