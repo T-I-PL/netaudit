@@ -354,6 +354,19 @@ _ENV = r"^\s*[A-Z][A-Z0-9_]{2,}\s*="
 _PHPCFG = r"<\?php|define\s*\(\s*['\"]DB_|\$db_?pass|password\s*[=>]"
 _SECRET = (r"""["']?(password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token|"""
            r"""connectionstring|db_pass\w*|private[_-]?key)["']?\s*[:=]\s*["']?[^\s"',}]{3,}""")
+def _web_config(body):
+    prefix = re.match(r"\s*(?:<\?xml[^>]*>\s*)?", body, re.I)
+    pos = prefix.end()
+    while body.startswith("<!--", pos):
+        end = body.find("-->", pos + 4)
+        if end == -1:
+            return False
+        pos = end + 3
+        while pos < len(body) and body[pos].isspace():
+            pos += 1
+    return bool(re.compile(r"<configuration[\s>]", re.I).match(body, pos))
+
+
 CONFIG_FILES = [
     (["/.env.bak", "/.env.old", "/.env.local", "/.env.production", "/.env.dev", "/.env.example.bak"], _ENV,
      "KRYTYCZNE", "Plik .env dostępny z sieci",
@@ -372,7 +385,7 @@ CONFIG_FILES = [
     (["/.svn/entries", "/.svn/wc.db", "/.hg/hgrc", "/.bzr/README"], r"^\d+\s*$|SQLite format|\[paths\]|Bazaar",
      "WYSOKIE", "Repozytorium kodu (SVN/Mercurial/Bazaar) dostępne z sieci",
      "Z metadanych repozytorium da się pobrać kod źródłowy strony.", True),
-    (["/web.config", "/Web.config"], r"\A\s*(<\?xml[^>]*>\s*)?(<!--.*?-->\s*)*<configuration[\s>]", "WYSOKIE", "Plik konfiguracyjny serwera dostępny (web.config)",
+    (["/web.config", "/Web.config"], _web_config, "WYSOKIE", "Plik konfiguracyjny serwera dostępny (web.config)",
      "Konfiguracja IIS/.NET – często zawiera connection stringi do baz danych.", True),
     (["/wp-config.php.bak", "/wp-config.php~", "/wp-config.php.old", "/wp-config.php.save", "/wp-config.php.swp",
       "/wp-config.bak", "/config.php.bak", "/config.php~", "/config.php.old", "/config.inc.php.bak",
@@ -744,7 +757,9 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
             n_req += 1
             if not real_file(path, r):
                 continue
-            if rx.startswith("^(PK"):
+            if callable(rx):
+                ok = rx(r["body"])
+            elif rx.startswith("^(PK"):
                 ok = r["data"][:4] == b"PK\x03\x04" or r["data"][:2] == b"\x1f\x8b"
             else:
                 ok = bool(re.search(rx, r["body"], re.I | re.M | re.S))

@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- The web.config reader advances through leading XML comments and stops at an incomplete comment.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**
