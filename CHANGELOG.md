@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Naprawiono
+
+- Pobieranie baz, dat końca wsparcia i danych InternetDB ma wspólny limit czasu na nagłówki i treść każdej odpowiedzi. Odczyt można przerwać.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

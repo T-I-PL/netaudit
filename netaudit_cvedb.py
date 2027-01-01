@@ -11,6 +11,8 @@ Dopasowanie wykrytych wersji do CVE odbywa się lokalnie w SQLite, więc podczas
 
 Pobieranie respektuje zmienne https_proxy / HTTPS_PROXY (np. jeśli chcesz ściągać przez VPN).
 """
+import netaudit_net as net
+from contextlib import contextmanager
 import csv
 import datetime as dt
 import gzip
@@ -220,9 +222,20 @@ def _import_cve(con, item):
         con.executemany("INSERT INTO cpe_match VALUES (?,?,?,?,?,?,?,?,?)", rows)
 
 
+@contextmanager
+def _feed_response(req, timeout, cancelled):
+    try:
+        with net.service_response(req, timeout, cancelled) as response:
+            yield response
+    except TimeoutError as exc:
+        if cancelled():
+            raise Cancelled() from exc
+        raise
+
+
 def _download(url, dest, progress, label, cancelled):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=120) as r, open(dest, "wb") as f:
+    with _feed_response(req, 120, cancelled) as r, open(dest, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
         done = 0
         while True:
@@ -302,8 +315,10 @@ def _import_eol(con, tmpdir, progress, cancelled, log):
         progress(f"Daty końca wsparcia ({i}/{len(EOL_SLUGS)})", i / len(EOL_SLUGS))
         try:
             req = urllib.request.Request(f"{EOL_BASE}/{slug}.json", headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with _feed_response(req, 30, cancelled) as r:
                 data = json.loads(r.read().decode("utf-8"))
+        except Cancelled:
+            raise
         except Exception:  # noqa: BLE001 – brak produktu w serwisie albo błąd sieci: pomijamy
             continue
         if not isinstance(data, list):

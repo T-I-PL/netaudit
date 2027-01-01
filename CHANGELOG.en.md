@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- Feed, end-of-life and InternetDB requests have a per-request deadline covering headers and body. Active reads can be cancelled.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

@@ -612,7 +612,9 @@ class ScanJob(threading.Thread):
                 for ip in hosts:
                     if na.is_public(ip):
                         self._ui(self.on_progress, f"Shodan InternetDB: {ip}", None)
-                        shodan[ip] = fp.shodan_lookup(ip)
+                        shodan[ip] = fp.shodan_lookup(ip, cancelled=lambda: self.cancelled)
+                        if self.cancelled:
+                            raise JobCancelled()
 
             # --- dodatkowe narzędzia (po nmapie, bo potrzebują listy portów)
             extra_jobs = []

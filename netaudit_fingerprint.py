@@ -12,6 +12,7 @@ Ten moduł robi to samo dla stron WWW wykrytych przez nmapa i ocenia:
 Na każdą stronę WWW wysyłane są 1–3 zapytania (strona główna + ewentualnie jedno pobranie wersji).
 Opcjonalnie: dane Shodan InternetDB dla adresów publicznych – to, co widzą masowe skanery.
 """
+import netaudit_net as net
 import concurrent.futures as cf
 import json
 import re
@@ -534,11 +535,13 @@ def findings_for(host, detections, cvedb, min_cvss, public, add_cve_fn):
 INTERNETDB = "https://internetdb.shodan.io/"
 
 
-def shodan_lookup(ip, timeout=10):
+def shodan_lookup(ip, timeout=10, cancelled=lambda: False):
     try:
         req = urllib.request.Request(INTERNETDB + ip, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.service_response(req, timeout, cancelled) as r:
             return json.loads(r.read().decode("utf-8"))
+    except TimeoutError:
+        return {"_error": "brak danych"}
     except urllib.error.HTTPError as e:
         return {"_none": True} if e.code == 404 else {"_error": f"HTTP {e.code}"}
     except Exception as e:  # noqa: BLE001
