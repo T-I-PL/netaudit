@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Security
+
+- With masking enabled, unfamiliar configuration values and URL user information stay hidden.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

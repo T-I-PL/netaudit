@@ -12,6 +12,7 @@ Lekki test (ok. 25–35 zapytań na stronę), bezpieczny także dla urządzeń w
 Każde znalezisko jest potwierdzane treścią odpowiedzi, a nie samym kodem 200 – strony zwracające 200 na wszystko
 („miękkie 404”) nie dają fałszywych alarmów.
 """
+import json
 import re
 import threading
 import uuid
@@ -50,28 +51,72 @@ def raw(url, limit=64 * 1024, timeout=6):
             "body": data.decode("utf-8", errors="replace"), "headers": {k.lower(): v for k, v in headers.items()}}
 
 
-SECRET_LINE = re.compile(r"""((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"""
-                         r"""connectionstring|db_pass\w*|auth\w*|credentials?|validationkey|decryptionkey)\w*(?:["']?\])*["']?\s*(?:=>|[:=,])\s*)"""
-                         r"""(?:"([^"\n]+)"|'([^'\n]+)'|([^"'\s<,;)}]+))""", re.I)
-# Wartość w cudzysłowie maskujemy w całości (także ze spacjami), cudzysłowy zostają dla czytelności.
+MASK = "••••••"
+_ASSIGN = re.compile(r"""(?<![\w-])([\w-]{1,128})(?:["']?\])?["']?[ \t]*(=>|[:=,])[ \t]*""")
+_SENSITIVE = re.compile(r"pass|pwd|secret|token|key|connectionstring|auth|credential|(?:url|uri|dsn)$", re.I)
+_PUBLIC_SETTINGS = {"DB_HOST", "DB_PORT", "DB_USER", "DB_USERNAME", "DB_NAME", "DB_DATABASE", "APP_ENV", "APP_DEBUG",
+                    "HOST", "HOSTNAME", "PORT", "USER", "USERNAME"}
+_VALUE = re.compile(r""""(?:[^"\\]|\\.)*(?:"|\\?\Z)|'(?:[^'\\]|\\.)*(?:'|\\?\Z)|[^'"\r\n][^\r\n]*""", re.S)
+_SCALAR = re.compile(r"""[^\r\n,}]+(?=,\s*["'][\w-]{1,128}["']\s*:|})""")
 
 
-def _mask_line_value(m):
-    q = '"' if m.group(2) is not None else "'" if m.group(3) is not None else ""
-    return m.group(1) + q + "••••••" + q
+def _assignments(text):
+    """Maskuj wartości przed skróceniem tekstu, także gdy urywa je limit odczytu."""
+    parts, pos = [], 0
+    quotes = ('"', "'")
+    for m in _ASSIGN.finditer(text):
+        if m.start() < pos:
+            continue
+        key, sep = m.groups()
+        start = m.end()
+        if start == len(text):
+            break
+        before = text[m.start() - 1] if m.start() else ""
+        field = sep == ":" and before in quotes
+        setting = sep in ("=", "=>") or (sep == ":" and (field or not before or before.isspace())
+                                        and not text.startswith("//", start))
+        if not (setting and key.upper() not in _PUBLIC_SETTINGS) and not _SENSITIVE.search(key):
+            continue
+        # W obiekcie JSON maskuj osobne pola, a w tablicy całą wartość.
+        if field and text[start] == "{":
+            continue
+        quote = ""
+        if field and text[start] == "[":
+            try:
+                _, end = json.JSONDecoder().raw_decode(text, start)
+            except (ValueError, RecursionError):
+                end = len(text)
+        else:
+            value = _SCALAR.match(text, start) if field and text[start] not in quotes else None
+            value = value or _VALUE.match(text, start)
+            if not value:
+                continue
+            end = value.end()
+            if text[start] in quotes:
+                quote = text[start]
+                if sep == "=" and end < len(text) and text[end] not in " \t\r\n,;}>)/#":
+                    # Sklejone fragmenty wartości, np. w zmiennej środowiskowej.
+                    end = re.compile(r"[^\r\n]*").match(text, end).end()
+                elif value[0] in ('""', "''"):
+                    continue
+        parts.extend((text[pos:start], quote + MASK + quote))
+        pos = end
+    parts.append(text[pos:])
+    return "".join(parts)
 
 
 def redact(text, mask=True):
-    """Maskuje wartości haseł/kluczy i skróty z .htpasswd – dowód w raporcie nie może być nowym wyciekiem.
-    mask=False (opcja skanu „redact”: False) zostawia tekst bez zmian – świadomy wybór użytkownika,
-    który chce zobaczyć, jakie hasło faktycznie wyciekło; raport dostaje wtedy wyraźne ostrzeżenie."""
+    """Maskowanie włączone domyślnie. Wyłączenie to świadomy wybór użytkownika."""
     if not mask:
         return text
-    text = SECRET_LINE.sub(_mask_line_value, text)
-    text = re.sub(r"^([\w.@-]+):(\$apr1\$|\$2[aby]\$|\{SHA\})?[./0-9A-Za-z$+=]{8,}$", r"\1:••••••", text, flags=re.M)
-    text = re.sub(r"(<(?:password|pass|pwd|secret|key|token)[^>]*>)[^<]+(</)", r"\1••••••\2", text, flags=re.I)
     text = re.sub(r"(-----BEGIN [A-Z ]*PRIVATE KEY-----).*?(-----END)", r"\1 •••••• \2", text, flags=re.S)
-    return text
+    text = re.sub(r"(://)[^/?#\s]+@", r"\1••••••@", text)
+    text = re.sub(r"^([ \t]*[^:\s<>{}]+):(?:\$apr1\$|\$2[aby]\$|\{SHA\})?[./0-9A-Za-z$+=]{8,}[ \t]*\r?$",
+                  r"\1:••••••", text, flags=re.M)
+    text = re.sub(r"<!\[CDATA\[.*?(?:\]\]>|\Z)", MASK, text, flags=re.S)
+    text = re.sub(r"(<(?:password|pass|pwd|secret|key|token|value|connectionString)\b[^<>]*>)[^<]+",
+                  r"\1••••••", text, flags=re.I)
+    return _assignments(text)
 
 
 # --- Sekrety i endpointy w kodzie wysyłanym do przeglądarki (JS/HTML) ----------------------------
@@ -249,7 +294,7 @@ def scan_client_code(base, main_body, max_js=12, mask=True):
         locs = sorted({loc for _n, loc, _mk, _b, _p in items})
         kinds = sorted({n for n, _loc, _mk, _b, _p in items})
         ev = []
-        for name, loc, mask, body, pos in items[:6]:
+        for name, loc, placeholder, body, pos in items[:6]:
             frag = body[max(0, pos - 24):pos + 48].replace("\n", " ").strip()
             if mask:
                 frag = SECRET_QUERY.sub(lambda x: x.group(0)[:x.start(2) - x.start(0)] + hide(x.group(2)), frag)
@@ -257,7 +302,10 @@ def scan_client_code(base, main_body, max_js=12, mask=True):
             if mask:
                 for _n, rx, _s in SECRET_KNOWN:             # zamaskuj też znane formaty w kontekście
                     frag = rx.sub(lambda x: hide(x.group(1)) if x.lastindex else "••••••", frag)
-            frag = redact(frag, mask)
+            if mask and name == "klucz AWS":
+                frag = placeholder
+            else:
+                frag = redact(frag, mask)
             # etykieta rodzaju (name) zostaje w opisie znaleziska – tłumaczonym; w dowodzie tylko fragment serwera
             ev.append({"url": base + (loc if loc != "/" else "/"), "status": 200, "ctype": "—", "size": 0,
                        "snippet": f"…{frag}…"})
