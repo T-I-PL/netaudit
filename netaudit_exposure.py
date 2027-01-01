@@ -50,6 +50,16 @@ def raw(url, limit=64 * 1024, timeout=6):
             "body": data.decode("utf-8", errors="replace"), "headers": {k.lower(): v for k, v in headers.items()}}
 
 
+MASK = "••••••"
+
+
+def redact_url(url, mask=True):
+    if not mask:
+        return url
+    url = url.split("?", 1)[0].split("#", 1)[0]
+    return re.sub(r"(^|:)(//)[^/\s]+@", r"\1\2••••••@", url)
+
+
 SECRET_LINE = re.compile(r"""((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"""
                          r"""connectionstring|db_pass\w*|auth\w*|credentials?|validationkey|decryptionkey)\w*(?:["']?\])*["']?\s*(?:=>|[:=,])\s*)"""
                          r"""(?:"([^"\n]+)"|'([^'\n]+)'|([^"'\s<,;)}]+))""", re.I)

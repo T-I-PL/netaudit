@@ -16,6 +16,8 @@ import os
 import re
 import shutil
 
+from netaudit_exposure import MASK, redact_url
+
 SEV_MAP_TESTSSL = {"CRITICAL": "KRYTYCZNE", "HIGH": "WYSOKIE", "MEDIUM": "ŚREDNIE", "LOW": "NISKIE"}
 SEV_MAP_NUCLEI = {"critical": "KRYTYCZNE", "high": "WYSOKIE", "medium": "ŚREDNIE", "low": "NISKIE", "info": "INFO"}
 NUCLEI_SEVERITIES = ["info", "low", "medium", "high", "critical"]
@@ -258,7 +260,7 @@ def parse_testssl(path, host, port):
 # ---------------------------------------------------------------------------
 # nuclei
 # ---------------------------------------------------------------------------
-def plan_nuclei(hosts, workdir, binary, profile="quick", min_sev="low", allow_login=False):
+def plan_nuclei(hosts, workdir, binary, profile="quick", min_sev="low", allow_login=False, mask=True):
     jobs = []
     sevs = NUCLEI_SEVERITIES[NUCLEI_SEVERITIES.index(min_sev):] if min_sev in NUCLEI_SEVERITIES else NUCLEI_SEVERITIES[1:]
     excl = NUCLEI_EXCLUDE + ([] if allow_login else ["default-login"])
@@ -278,11 +280,11 @@ def plan_nuclei(hosts, workdir, binary, profile="quick", min_sev="low", allow_lo
                "-rl", "50", "-c", "10", "-timeout", "10",
                "-severity", ",".join(sevs), "-etags", ",".join(excl)]
         cmd += ["-tags", NUCLEI_QUICK_TAGS] if profile == "quick" else ["-type", "http"]
-        jobs.append((f"nuclei {_name_for(h)}", cmd, (lambda res=res, h=h: parse_nuclei(res, h))))
+        jobs.append((f"nuclei {_name_for(h)}", cmd, (lambda res=res, h=h: parse_nuclei(res, h, mask=mask))))
     return jobs
 
 
-def parse_nuclei(path, host):
+def parse_nuclei(path, host, mask=True):
     if not os.path.exists(path):
         return []
     groups = {}
@@ -301,11 +303,17 @@ def parse_nuclei(path, host):
                                         "port": port, "where": set(), "matchers": set(), "extra": set(),
                                         "cve": set(), "cvss": None})
             if d.get("matched-at"):
-                g["where"].add(d["matched-at"])
+                location = d["matched-at"]
+                if mask:
+                    location = redact_url(location)
+                    for value in d.get("extracted-results") or []:
+                        if value:
+                            location = location.replace(str(value), MASK)
+                g["where"].add(location)
             if d.get("matcher-name"):
                 g["matchers"].add(d["matcher-name"])
             for e in d.get("extracted-results") or []:
-                g["extra"].add(str(e)[:60])
+                g["extra"].add(MASK if mask else str(e)[:60])
             cls = info.get("classification") or {}
             for c in cls.get("cve-id") or []:
                 g["cve"].add(c.upper())
