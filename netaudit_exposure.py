@@ -565,8 +565,9 @@ PRODUCT_CHECKS = {
 
 def _dirs_from_page(body, base):
     host = urlsplit(base).netloc
-    out = []
-    for ref in re.findall(r"""(?:href|src)\s*=\s*["']([^"'#?]+)""", body, re.I):
+    out = {}
+    for match in re.finditer(r"""(?:href|src)\s*=\s*["']([^"'#?]+)""", body, re.I):
+        ref = match[1]
         u = urlsplit(ref)
         if u.scheme and u.netloc and u.netloc != host:
             continue
@@ -574,10 +575,11 @@ def _dirs_from_page(body, base):
         parts = [p for p in path.split("/") if p and p not in (".", "..")]
         # każdy poziom katalogu z linku: /assets/css/x.css -> assets, assets/css
         for i in range(1, min(len(parts), 3)):
-            d = "/".join(parts[:i])
-            if "." not in parts[i - 1] and d not in out:
-                out.append(d)
-    return out
+            if "." not in parts[i - 1]:
+                out["/".join(parts[:i])] = None
+                if len(out) >= MAX_DIRS:
+                    return list(out)
+    return list(out)
 
 
 def _sev_for_dir(d):
