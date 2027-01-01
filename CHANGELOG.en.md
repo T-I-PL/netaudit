@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- Invalid DMARC percentages no longer interrupt mail checks. NetAudit records domain failures in the log and saves the other results.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

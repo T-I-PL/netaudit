@@ -1,4 +1,7 @@
 {
+": błąd przetwarzania domeny (": ": error processing domain (",
+"Niepełne wyniki": "Incomplete results",
+"Skan niepełny. Sprawdź dziennik. Brak wyniku nie potwierdza rozwiązania problemu.": "Incomplete scan. Check the log. A missing result does not confirm that an issue is resolved.",
 "\nPierwszy skan tych adresów – kolejne będą z nim porównywane.": "\nFirst scan of these addresses – later scans will be compared with it.",
 "\nSkan bez uprawnień: bez rozpoznawania systemu i bez UDP.": "\nScan without privileges: no OS detection and no UDP.",
 "\nSkan po nazwie: ": "\nScan by name: ",

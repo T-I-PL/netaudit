@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Naprawiono
+
+- Nieprawidłowy procent w rekordzie DMARC nie przerywa sprawdzania domen. Program zapisuje wyniki dla pozostałych domen i odnotowuje błędy w dzienniku.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

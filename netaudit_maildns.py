@@ -477,7 +477,8 @@ def check_dmarc(domain, res):
                       "a DMARC służy tylko do raportów.", ev, dig))
     else:
         pct = tags.get("pct", "100")
-        if pct.isdigit() and int(pct) < 100:
+        # RFC 7489: od jednej do trzech cyfr ASCII. Wadliwy pct nie unieważnia pozostałych pól.
+        if re.fullmatch(r"[0-9]{1,3}", pct) and int(pct) < 100:
             out.append(_f(domain, "NISKIE", "Poczta: DMARC obejmuje tylko część wiadomości (pct)",
                           f"pct={pct} – polityka DMARC obejmuje tylko tę część wiadomości, które nie przechodzą "
                           "weryfikacji; reszta jest dostarczana.", ev, dig))
@@ -667,7 +668,7 @@ def resolver_findings(ip, host, exposed, res_test=resolver_test, tested=None, lo
 
 
 def check_domains(domains, resolver=None, relay=False, extra_selectors=(), exposed=lambda ip: True,
-                  cancelled=lambda: False, log=print, dns_hosts=(), servers=None, **tests):
+                  cancelled=lambda: False, log=print, dns_hosts=(), servers=None, on_incomplete=lambda: None, **tests):
     """Entry point used by the scan job. dns_hosts: [(ip, hostname)] of scanned hosts with port 53 open;
     servers: DNS servers to ask (None = system)."""
     if resolver is None and not HAVE_DNS:
@@ -682,7 +683,13 @@ def check_domains(domains, resolver=None, relay=False, extra_selectors=(), expos
     for d in domains:
         if cancelled():
             break
-        out += check_domain(d, res, relay, extra_selectors, exposed, log, tested=tested, **tests)
+        try:
+            out += check_domain(d, res, relay, extra_selectors, exposed, log, tested=tested, **tests)
+        except Exception as exc:  # noqa: BLE001 – niezależne wyniki pozostałych domen są nadal użyteczne
+            if cancelled():
+                break
+            on_incomplete()
+            log(f"  [poczta/DNS] {d}: błąd przetwarzania domeny ({type(exc).__name__}) – pomijam domenę")
     for ip, host in dns_hosts:
         if cancelled():
             break

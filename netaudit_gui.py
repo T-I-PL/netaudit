@@ -2251,7 +2251,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self.l_title.set_markup(f"<span size='x-large' weight='bold'>{NT(html.escape(name))}</span>")
         sub = (f"{scan['date']}   cele: {' '.join(scan['targets'])}   "
                f"aktywne hosty: {len(scan['hosts'])}   czas: {fmt_duration(scan.get('duration', 0))}")
-        if scan.get("compared_to"):
+        if scan.get("incomplete"):
+            sub += "\n" + na.INCOMPLETE_NOTICE
+        elif scan.get("compared_to"):
             n_new = sum(1 for f in scan["findings"] if f.get("new"))
             sub += (f"\nW porównaniu ze skanem z {scan['compared_to']['date']}: "
                     f"{n_new} nowych, {len(scan.get('resolved', []))} rozwiązanych")

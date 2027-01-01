@@ -508,3 +508,17 @@ def test_domain_skipped_when_dns_server_does_not_confirm_it():
     logs = []
     assert md.check_domains(["firma.pl"], res, log=logs.append, **fakes([])) == []
     assert any("brak SOA" in x for x in logs)
+
+
+@pytest.mark.parametrize("pct", ["²", "٣", "1234", "0" * 5000, "", "-1", "101"])
+def test_dmarc_invalid_percentage_does_not_hide_other_tags(pct):
+    answers = {("_dmarc.example.com", "TXT"): [f"v=DMARC1; p=reject; pct={pct}; sp=none"]}
+    fs = md.check_dmarc("example.com", FakeRes(answers))
+    assert titles(fs) == {"Poczta: DMARC nie chroni subdomen (sp=none)"}
+
+
+@pytest.mark.parametrize("pct,partial", [("0", True), ("005", True), ("99", True), ("100", False)])
+def test_dmarc_percentage_bounds(pct, partial):
+    answers = {("_dmarc.example.com", "TXT"): [f"v=DMARC1; p=reject; pct={pct}"]}
+    fs = md.check_dmarc("example.com", FakeRes(answers))
+    assert bool(fs) is partial

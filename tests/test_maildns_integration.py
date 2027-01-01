@@ -148,3 +148,56 @@ def test_lang_file_is_valid_json_without_duplicates():
     pairs = json.load(open(path, encoding="utf-8"), object_pairs_hook=lambda kv: kv)
     keys = [k for k, _ in pairs]
     assert len(keys) == len(set(keys))
+
+
+def test_mail_job_saves_other_domains_after_invalid_data(tmp_path, monkeypatch, english):
+    from pathlib import Path
+    from test_maildns import FakeRes
+
+    for key, path in (("DATA_DIR", ""), ("RAW_DIR", "raw"), ("SCAN_DIR", "scans")):
+        monkeypatch.setattr(core, key, str(tmp_path / path))
+    monkeypatch.setattr(core.cdb, "info", lambda: None)
+
+    class Answers(FakeRes):
+        def mx(self, domain):
+            if domain == "broken.example.com":
+                raise ValueError("private diagnostic")
+            return []
+
+    res = Answers({("_dmarc.first.example.com", "TXT"): ["v=DMARC1; p=reject; pct=²"]})
+    monkeypatch.setattr(md, "Resolver", lambda servers: res)
+    params = dict(srv.BASE_PARAMS, targets=[], mail=True, name="local",
+                  mail_domains=["first.example.com", "broken.example.com", "last.example.com"])
+    result, log = {}, []
+    job = core.ScanJob(params, False, log.append, lambda *_: None,
+                       lambda scan, err: result.update(scan=scan, err=err))
+    job.run()
+    assert result["err"] is None
+    scan = next(s for s in core.list_scans() if s["id"] == result["scan"]["id"])
+    assert {f["ip"] for f in scan["findings"]} == {"first.example.com", "last.example.com"}
+    assert "private diagnostic" not in "".join(log)
+    expected = "[mail/DNS] broken.example.com: error processing domain (ValueError) – skipping the domain"
+    assert [i18n.T(line).strip() for line in log].count(expected) == 1
+    assert scan["incomplete"] is True
+    monkeypatch.setitem(srv.CFG, "langs", ["en", "pl"])
+    _, paths, _, summary = srv.write_reports(scan, [scan], dest=str(tmp_path / "out"))
+    assert "Incomplete scan" in Path(paths[0]).read_text()
+    assert "Skan niepełny" in Path(paths[1]).read_text()
+    assert "Incomplete scan" in Path(summary).read_text()
+    doc = rep.build_html([], {}, core.report_meta(scan, [scan]))
+    assert "Niepełne wyniki" in doc and "Nie wykryto problemów" not in doc
+    entry = dict(scan, hosts=[{"ip": "192.0.2.1", "ports": []}], findings=[])
+    assert "Niepełne wyniki" in rep.build_host_html(core.build_host_index([entry])["192.0.2.1"])
+
+
+def test_incomplete_results_neither_close_old_findings_nor_replace_the_baseline(monkeypatch):
+    issue = {"ip": "example.com", "port": "DNS", "title": "test"}
+    old = {"id": "old", "date": "2026-01-01", "target_key": "test", "findings": [issue]}
+    part = dict(old, id="partial", findings=[], incomplete=True)
+    monkeypatch.setattr(core, "list_scans", lambda: [part, old])
+    core.compare_with_previous(part)
+    assert part["resolved"] == []
+    current = dict(old, id="current", findings=[])
+    core.compare_with_previous(current)
+    assert current["compared_to"]["id"] == old["id"]
+    assert current["resolved"][0]["title"] == "test"
