@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- Directory listings skip incomplete tags and the preview reads only the names it needs.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

@@ -15,6 +15,7 @@ Każde znalezisko jest potwierdzane treścią odpowiedzi, a nie samym kodem 200 
 import re
 import threading
 import uuid
+from itertools import islice
 from urllib.parse import unquote, urljoin, urlsplit
 
 import urllib.error
@@ -305,7 +306,7 @@ def evidence(url, r, mask=True):
     elif data[:2] == b"\x1f\x8b":
         ev["snippet"] = "(archiwum GZIP)"
     elif LISTING_RX.search(r["body"]):
-        names = [unquote(h) for h in _listing_links(r["body"])][:12]
+        names = [unquote(h) for h in islice(_listing_links(r["body"]), 12)]
         ev["snippet"] = "Lista plików: " + ", ".join(names)
     else:
         lines = [ln[:140] for ln in r["body"].replace("\r", "").split("\n") if ln.strip()][:8]
@@ -463,14 +464,27 @@ STATIC_EXT = re.compile(r"\.(css|js|map|png|jpe?g|gif|svg|ico|webp|avif|bmp|woff
                         r"ogg|html?|xml|json|txt|md)$", re.I)
 
 
+# Znak < zaczyna następny znacznik, także gdy poprzedni nie był domknięty.
+_TAG = re.compile(r"<(a|script|link)\b([^<>]{0,8192})>", re.I)
+_REF = re.compile(r"""(?:^|\s)(href|src|action)\s*=\s*["']([^"'<>]{1,4096})["']""", re.I)
+
+
+def _tag_refs(body, tags):
+    for tag in _TAG.finditer(body):
+        name = tag[1].lower()
+        if name in tags:
+            for attr in _REF.finditer(tag[2]):
+                if attr[1].lower() == ("src" if name == "script" else "href"):
+                    yield attr[2]
+                    break
+
+
 def _listing_links(body):
-    """Linki z wygenerowanej listy katalogu (Apache, nginx, IIS, lighttpd, python), bez sortowania i rodzica."""
-    out = []
-    for href in re.findall(r"""<a\s[^>]*href\s*=\s*["']([^"']+)["']""", body, re.I):
+    """Odnośniki z listingu, bez sortowania i rodzica."""
+    for href in _tag_refs(body, {"a"}):
         if href.startswith(("?", "#", "/?", "mailto:", "javascript:")) or href in ("../", "..", "/"):
             continue
-        out.append(href)
-    return out
+        yield href
 
 
 def walk_listing(base, start_dirs, cancelled=lambda: False):
