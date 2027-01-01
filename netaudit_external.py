@@ -11,6 +11,7 @@ Prywatność:
   • oba narzędzia łączą się wyłącznie z testowanymi serwerami (testssl dodatkowo pyta DNS o rekord CAA),
   • nuclei uruchamiany jest z -ni (bez serwerów OAST/interactsh) i -duc (bez sprawdzania aktualizacji).
 """
+import netaudit_storage as storage
 import json
 import os
 import re
@@ -269,7 +270,7 @@ def plan_nuclei(hosts, workdir, binary, profile="quick", min_sev="low", allow_lo
         safe = _file_id(h)
         lst = os.path.join(workdir, f"nuclei_{safe}.txt")
         res = os.path.join(workdir, f"nuclei_{safe}.jsonl")
-        with open(lst, "w", encoding="utf-8") as fh:
+        with storage.writer(lst) as fh:
             fh.write("\n".join(u for _, u in eps) + "\n")
         if os.path.exists(res):
             os.remove(res)

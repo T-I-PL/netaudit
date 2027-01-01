@@ -2432,7 +2432,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         path = self.save_dialog("Eksportuj dane JSON", self.base_name() + ".json", "*.json")
         if path:
-            with open(path, "w", encoding="utf-8") as fh:
+            with core.storage.writer(path, private_parent=False) as fh:
                 json.dump(self.scan, fh, ensure_ascii=False, indent=2)
 
     def on_delete(self, *_):

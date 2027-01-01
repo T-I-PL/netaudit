@@ -5,6 +5,7 @@ Raport grupuje znaleziska według rodzaju problemu (nie wiersz po wierszu),
 do każdego daje opis ryzyka i instrukcję naprawy, a hosty sortuje według ryzyka.
 Plik jest samowystarczalny: działa offline, bez zewnętrznych zasobów, nadaje się do druku / PDF.
 """
+import netaudit_storage as storage
 import html
 import re
 
@@ -853,12 +854,12 @@ def build_host_html(e):
 
 
 def write_host_html(path, e):
-    with open(path, "w", encoding="utf-8") as fh:
+    with storage.writer(path, private_parent=False) as fh:
         fh.write(T_html(build_host_html(e)))
 
 
 def write_html(path, findings, hosts, meta):
-    with open(path, "w", encoding="utf-8") as fh:
+    with storage.writer(path, private_parent=False) as fh:
         fh.write(T_html(build_html(findings, hosts, meta)))
 
 

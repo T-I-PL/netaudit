@@ -69,7 +69,7 @@ mkdir -p "$DEST"
 rm -f "$DEST"/netaudit*.py
 for f in netaudit.py netaudit_core.py netaudit_server.py netaudit_cvedb.py netaudit_external.py \
          netaudit_fingerprint.py netaudit_exposure.py netaudit_i18n.py netaudit_report.py netaudit_brand.py \
-         netaudit_maildns.py netaudit_subdomains.py \
+         netaudit_maildns.py netaudit_subdomains.py netaudit_storage.py \
          lang_en.json VERSION CHANGELOG.md CHANGELOG.en.md; do
   [[ -e "$SRC/$f" ]] && install -m 644 "$SRC/$f" "$DEST/$f"
 done
@@ -84,7 +84,7 @@ chmod 755 "$DEST/netaudit_server.py"
 ln -sf "$DEST/netaudit_server.py" "$BIN"
 
 # --- katalogi i konfiguracja / directories and configuration
-install -d -m 750 "$DATA" "$DATA/reports"
+install -d -m 700 "$DATA" "$DATA/reports"
 install -d -m 755 "$ETC"
 if [[ ! -e "$ETC/server.json" ]]; then
   cat > "$ETC/server.json" <<EOF
@@ -108,6 +108,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+UMask=0077
 Type=oneshot
 ExecStart=/usr/local/bin/netaudit-server scan --profile %i
 Nice=10
@@ -123,6 +124,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+UMask=0077
 Type=oneshot
 ExecStart=/usr/local/bin/netaudit-server update-db
 Nice=10

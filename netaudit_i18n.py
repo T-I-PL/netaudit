@@ -13,6 +13,8 @@ import json
 import os
 import re
 
+import netaudit_storage as storage
+
 APP_DIR = os.path.dirname(os.path.realpath(__file__))
 SETTINGS = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
                         "netaudit", "settings.json")
@@ -32,7 +34,7 @@ def system_lang():
 
 def configured_lang():
     try:
-        with open(SETTINGS, encoding="utf-8") as fh:
+        with storage.read_private(SETTINGS) as fh:
             v = json.load(fh).get("lang", "auto")
     except (OSError, ValueError):
         v = "auto"

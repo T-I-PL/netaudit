@@ -15,6 +15,7 @@ a CNAME to a known hosting service, everything else is "check" and waits for the
 
 User-facing texts are Polish (they are the translation keys, see netaudit_i18n); EN lives in lang_en.json.
 """
+import netaudit_storage as storage
 import concurrent.futures as cf
 import datetime as dt
 import ipaddress
@@ -422,7 +423,7 @@ def dangling_findings(domain, rows):
 def remember(path, result):
     """Marks names that were not there before ("first", "new") and stores the list in a local file."""
     try:
-        with open(path, encoding="utf-8") as fh:
+        with storage.read_private(path) as fh:
             store = json.load(fh)
     except (OSError, ValueError):
         store = {}
@@ -433,9 +434,6 @@ def remember(path, result):
         r["new"] = old is not None and r["name"] not in first
         r["first"] = first.setdefault(r["name"], day)
     store[result["domain"]] = {"date": result["date"], "names": first}
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with storage.writer(path) as fh:
         json.dump(store, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
     return result

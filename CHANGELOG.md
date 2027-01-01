@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Bezpieczeństwo
+
+- Nowe i ponownie zapisywane pliki wyników, ustawień i raportów są dostępne tylko dla właściciela. Prywatne katalogi mają tryb 0700, a pliki 0600.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

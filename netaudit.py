@@ -22,6 +22,7 @@ Przykłady:
 
 UWAGA: skanuj wyłącznie sieci, do których masz uprawnienia.
 """
+import netaudit_storage as storage
 import argparse
 import datetime as dt
 import ipaddress
@@ -246,7 +247,7 @@ def is_admin():
 def run_nmap(cmd):
     print("\n[*] " + " ".join(cmd) + "\n")
     try:
-        rc = subprocess.run(cmd).returncode
+        rc = subprocess.run(cmd, umask=0o077).returncode
     except KeyboardInterrupt:
         sys.exit("\n[!] Przerwano.")
     if rc != 0:
@@ -808,7 +809,7 @@ def main():
             "app_version": VERSION}
     html = prefix + ".html" if a.output else i18n.html_name(prefix)      # a name given by the user stays as it is
     write_html(html, findings, hosts, meta)
-    with open(prefix + ".json", "w", encoding="utf-8") as fh:
+    with storage.writer(prefix + ".json", private_parent=False) as fh:
         json.dump({"meta": meta, "findings": findings,
                    "hosts": [{k: v for k, v in h.items() if k not in ("hostscripts", "sites")} |
                              {"ports": [{k: v for k, v in p.items() if k != "scripts"} for p in h["ports"]]}

@@ -7,6 +7,7 @@ NetAudit – scan engine without a user interface (shared by the desktop app and
 Katalog danych: $XDG_DATA_HOME/netaudit (domyślnie ~/.local/share/netaudit); wersja serwerowa ustawia
 XDG_DATA_HOME przed importem, np. na /var/lib.
 """
+import netaudit_storage as storage
 import concurrent.futures as cf
 import datetime as dt
 import fcntl
@@ -104,8 +105,9 @@ def list_scans():
 
 
 def save_scan(scan):
-    os.makedirs(SCAN_DIR, exist_ok=True)
-    with open(os.path.join(SCAN_DIR, scan["id"] + ".json"), "w", encoding="utf-8") as fh:
+    if not storage.valid_id(scan.get("id")):
+        raise ValueError("Niepoprawny identyfikator skanu")
+    with storage.writer(os.path.join(SCAN_DIR, scan["id"] + ".json")) as fh:
         json.dump(scan, fh, ensure_ascii=False, indent=1)
 
 
@@ -136,7 +138,7 @@ def compare_with_previous(scan):
 
 def load_settings():
     try:
-        with open(SETTINGS, encoding="utf-8") as fh:
+        with storage.read_private(SETTINGS) as fh:
             return json.load(fh)
     except Exception:
         return {}
@@ -144,10 +146,9 @@ def load_settings():
 
 def save_settings(d):
     """Zapisuje ustawienia, zachowując klucze, których d nie zawiera (np. język)."""
-    os.makedirs(DATA_DIR, exist_ok=True)
     cur = load_settings()
     cur.update(d)
-    with open(SETTINGS, "w", encoding="utf-8") as fh:
+    with storage.writer(SETTINGS) as fh:
         json.dump(cur, fh, ensure_ascii=False, indent=1)
 
 
@@ -180,15 +181,14 @@ MAX_TARGETS = 256
 
 def load_profiles():
     try:
-        with open(PROFILES, encoding="utf-8") as fh:
+        with storage.read_private(PROFILES) as fh:
             return json.load(fh)
     except (OSError, ValueError):
         return []
 
 
 def save_profiles(profiles):
-    os.makedirs(DATA_DIR, exist_ok=True)
-    with open(PROFILES, "w", encoding="utf-8") as fh:
+    with storage.writer(PROFILES) as fh:
         json.dump(profiles, fh, ensure_ascii=False, indent=1)
 
 
@@ -345,9 +345,10 @@ class ScanJob(threading.Thread):
 
     def _save_log(self):
         try:
-            os.makedirs(self.raw, exist_ok=True)
+            storage.private_dir(RAW_DIR)
+            storage.secure_tree(self.raw)
             path = os.path.join(self.raw, "scan.log")
-            with open(path, "w", encoding="utf-8") as fh:
+            with storage.writer(path) as fh:
                 fh.write("".join(self.logbuf).replace("\ue000", "").replace("\ue001", ""))      # NT() marks
             return path
         except OSError:
@@ -427,7 +428,8 @@ class ScanJob(threading.Thread):
 
     def build_phases(self):
         p = self.p
-        os.makedirs(self.raw, exist_ok=True)
+        storage.private_dir(RAW_DIR)
+        os.mkdir(self.raw, 0o700)
         t4 = [t for t in p["targets"] if not is_v6(t)]
         t6 = [t for t in p["targets"] if is_v6(t)]
         if p.get("ipv6"):
@@ -496,7 +498,7 @@ class ScanJob(threading.Thread):
         master, slave = pty.openpty()
         try:
             self.proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave,
-                                         start_new_session=True, close_fds=True, preexec_fn=_make_ctty)
+                                         start_new_session=True, close_fds=True, umask=0o077, preexec_fn=_make_ctty)
         finally:
             os.close(slave)
         buf = b""

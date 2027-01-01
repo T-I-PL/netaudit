@@ -10,6 +10,7 @@ a pliki z historii (scans/*.json) i profile (profiles.json) można przenosić mi
 Dane:        /var/lib/netaudit (root) albo ~/.local/share/netaudit; zmiana: --data KATALOG
 Konfiguracja: /etc/netaudit/server.json (opcjonalna); zmiana: --config PLIK
 """
+import netaudit_storage as storage
 import argparse
 import datetime as dt
 import fcntl
@@ -17,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -177,8 +179,17 @@ def check_params(p):
 # ---------------------------------------------------------------------------
 class ScanLock:
     def __init__(self, wait=True):
-        os.makedirs(CFG["data"], exist_ok=True)
-        self.fh = open(os.path.join(CFG["data"], "scan.lock"), "w")
+        with storage.directory(CFG["data"]) as fd:
+            lock = os.open("scan.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=fd)
+            try:
+                info = os.fstat(lock)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid():
+                    raise PermissionError("Niepoprawny plik danych")
+                os.fchmod(lock, 0o600)
+                self.fh = os.fdopen(lock, "r+")
+            except BaseException:
+                os.close(lock)
+                raise
         self.wait = wait
 
     def __enter__(self):
@@ -186,9 +197,11 @@ class ScanLock:
             fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             if not self.wait:
+                self.fh.close()
                 raise SystemExit(T("[!] Trwa inny skan – kończę (--no-wait)."))
             out(f"[{stamp()}] Trwa inny skan – czekam, aż się skończy…")
             fcntl.flock(self.fh, fcntl.LOCK_EX)
+        self.fh.truncate(0)
         self.fh.write(str(os.getpid()))
         self.fh.flush()
         return self
@@ -281,7 +294,12 @@ def write_reports(scan, scans=None, dest=None):
     scans = scans if scans is not None else core.list_scans()
     base = dest or os.path.join(CFG["reports"], slug(scan.get("name") or "_".join(scan["targets"])),
                                 scan["started"][:19].replace("T", "_").replace(":", ""))
-    os.makedirs(base, exist_ok=True)
+    if dest:
+        with storage.directory(base, private=False):
+            pass
+    else:
+        storage.private_dir(os.path.dirname(base))
+        storage.private_dir(base)
     hosts = {h["ip"]: h for h in scan["hosts"]}
     meta = core.report_meta(scan, scans)
     paths = []
@@ -295,10 +313,10 @@ def write_reports(scan, scans=None, dest=None):
     ch = changes(scan, previous_scan(scan, scans))
     txt = T(summary_text(scan, ch, paths))
     summary = os.path.join(base, "zmiany.txt" if CFG["langs"][0] == "pl" else "changes.txt")
-    with open(summary, "w", encoding="utf-8") as fh:
+    with storage.writer(summary, private_parent=False) as fh:
         fh.write(txt)
-    with open(os.path.join(base, "skan.json" if CFG["langs"][0] == "pl" else "scan.json"), "w",
-              encoding="utf-8") as fh:
+    filename = "skan.json" if CFG["langs"][0] == "pl" else "scan.json"
+    with storage.writer(os.path.join(base, filename), private_parent=False) as fh:
         json.dump(scan, fh, ensure_ascii=False, indent=1)
     # „ostatni” → najnowszy raport tych celów
     link = os.path.join(os.path.dirname(base), "ostatni" if CFG["langs"][0] == "pl" else "latest")

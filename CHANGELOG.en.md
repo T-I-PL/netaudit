@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Security
+
+- New and rewritten results, settings and reports are private to the owner. Application directories use 0700 and files use 0600.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**
