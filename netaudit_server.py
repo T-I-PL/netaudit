@@ -10,6 +10,7 @@ a pliki z historii (scans/*.json) i profile (profiles.json) można przenosić mi
 Dane:        /var/lib/netaudit (root) albo ~/.local/share/netaudit; zmiana: --data KATALOG
 Konfiguracja: /etc/netaudit/server.json (opcjonalna); zmiana: --config PLIK
 """
+import netaudit_storage as storage
 import argparse
 import datetime as dt
 import fcntl
@@ -279,6 +280,9 @@ def summary_text(scan, ch, paths):
 def write_reports(scan, scans=None, dest=None):
     """Raport(y) HTML + podsumowanie zmian. Zwraca (katalog, ścieżki raportów, zmiany, plik podsumowania)."""
     scans = scans if scans is not None else core.list_scans()
+    if not dest and CFG["reports"] == os.path.join(core.DATA_DIR, "reports"):
+        storage.private_dir(core.DATA_DIR)
+        storage.secure_tree(CFG["reports"], depth=2, suffixes=(".html", ".json", ".txt"))
     base = dest or os.path.join(CFG["reports"], slug(scan.get("name") or "_".join(scan["targets"])),
                                 scan["started"][:19].replace("T", "_").replace(":", ""))
     os.makedirs(base, exist_ok=True)

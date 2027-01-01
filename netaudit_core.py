@@ -7,6 +7,7 @@ NetAudit – scan engine without a user interface (shared by the desktop app and
 Katalog danych: $XDG_DATA_HOME/netaudit (domyślnie ~/.local/share/netaudit); wersja serwerowa ustawia
 XDG_DATA_HOME przed importem, np. na /var/lib.
 """
+import netaudit_storage as storage
 import concurrent.futures as cf
 import datetime as dt
 import fcntl
@@ -103,9 +104,24 @@ def list_scans():
     return out
 
 
+def _prepare_data():
+    # Wspólny katalog wersji okienkowej i serwerowej, również po aktualizacji.
+    if os.path.dirname(SCAN_DIR) == DATA_DIR:
+        with storage.directory(DATA_DIR) as fd:
+            for name in ("profiles.json", "settings.json", "domains.json"):
+                try:
+                    with storage.reader(fd, name):
+                        pass
+                except FileNotFoundError:
+                    pass
+
+
 def save_scan(scan):
-    os.makedirs(SCAN_DIR, exist_ok=True)
-    with open(os.path.join(SCAN_DIR, scan["id"] + ".json"), "w", encoding="utf-8") as fh:
+    if not storage.valid_id(scan.get("id")):
+        raise ValueError("Niepoprawny identyfikator skanu")
+    _prepare_data()
+    storage.secure_tree(SCAN_DIR, suffixes=(".json",))
+    with storage.writer(os.path.join(SCAN_DIR, scan["id"] + ".json")) as fh:
         json.dump(scan, fh, ensure_ascii=False, indent=1)
 
 
