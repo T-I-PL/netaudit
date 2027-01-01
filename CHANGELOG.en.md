@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Security
+
+- Evidence masking covers tables with private columns, SQL data, space-delimited settings and PGP private keys.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

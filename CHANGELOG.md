@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Bezpieczeństwo
+
+- Maskowanie dowodów obejmuje tabele z poufnymi kolumnami, dane SQL, dyrektywy rozdzielone odstępami i klucze prywatne PGP.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

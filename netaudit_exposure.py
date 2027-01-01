@@ -50,6 +50,28 @@ def raw(url, limit=64 * 1024, timeout=6):
             "body": data.decode("utf-8", errors="replace"), "headers": {k.lower(): v for k, v in headers.items()}}
 
 
+MASK = "••••••"
+_SENSITIVE = re.compile(r"pass|pwd|secret|token|key|connectionstring|auth|credential|(?:url|uri|dsn)$", re.I)
+_PEM = re.compile(r"(-----BEGIN [A-Z0-9 ]{0,48}PRIVATE KEY(?: BLOCK)?-----).*?"
+                  r"(?=-----END [A-Z0-9 ]{0,48}PRIVATE KEY(?: BLOCK)?-----|\Z)", re.S)
+_SQL_DATA = re.compile(r"\b(?:(?:INSERT|REPLACE)\s+(?:IGNORE\s+)?INTO|COPY\s+\S+|"
+                       r"(?:CREATE|ALTER)\s+(?:USER|ROLE)|IDENTIFIED\s+BY)\b", re.I)
+_DIRECTIVE = re.compile(r"^([ \t]*[\w.-]+)[ \t]+(?![ \t:=])[^\r\n]+", re.M)
+
+
+def _private_table(text):
+    # Wiersze CSV mogą zawierać cytowane przecinki i nowe linie. Ukryj całą tabelę.
+    for line in text.splitlines():
+        line = line.lstrip("\ufeff \t")
+        if not line or line.startswith("#"):
+            continue
+        columns = re.split("[,;\t]", line)
+        if len(columns) > 1 and any(_SENSITIVE.search(c) for c in columns):
+            return all(re.fullmatch(r"[\w .-]{0,128}", c.strip(" \t\"'")) for c in columns)
+        return False
+    return False
+
+
 SECRET_LINE = re.compile(r"""((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"""
                          r"""connectionstring|db_pass\w*|auth\w*|credentials?|validationkey|decryptionkey)\w*(?:["']?\])*["']?\s*(?:=>|[:=,])\s*)"""
                          r"""(?:"([^"\n]+)"|'([^'\n]+)'|([^"'\s<,;)}]+))""", re.I)
@@ -67,10 +89,13 @@ def redact(text, mask=True):
     który chce zobaczyć, jakie hasło faktycznie wyciekło; raport dostaje wtedy wyraźne ostrzeżenie."""
     if not mask:
         return text
+    if _SQL_DATA.search(text) or _private_table(text):
+        return MASK
+    text = _DIRECTIVE.sub(lambda m: m[1] + " " + MASK if _SENSITIVE.search(m[1]) else m[0], text)
+    text = _PEM.sub(r"\1 •••••• ", text)
     text = SECRET_LINE.sub(_mask_line_value, text)
     text = re.sub(r"^([\w.@-]+):(\$apr1\$|\$2[aby]\$|\{SHA\})?[./0-9A-Za-z$+=]{8,}$", r"\1:••••••", text, flags=re.M)
     text = re.sub(r"(<(?:password|pass|pwd|secret|key|token)[^>]*>)[^<]+(</)", r"\1••••••\2", text, flags=re.I)
-    text = re.sub(r"(-----BEGIN [A-Z ]*PRIVATE KEY-----).*?(-----END)", r"\1 •••••• \2", text, flags=re.S)
     return text
 
 
@@ -308,8 +333,9 @@ def evidence(url, r, mask=True):
         names = [unquote(h) for h in _listing_links(r["body"])][:12]
         ev["snippet"] = "Lista plików: " + ", ".join(names)
     else:
-        lines = [ln[:140] for ln in r["body"].replace("\r", "").split("\n") if ln.strip()][:8]
-        ev["snippet"] = redact("\n".join(lines), mask)
+        safe = redact(r["body"], mask)
+        lines = [ln[:140] for ln in safe.splitlines() if ln.strip()][:8]
+        ev["snippet"] = "\n".join(lines)
     return ev
 
 
