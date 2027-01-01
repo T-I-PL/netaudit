@@ -534,11 +534,35 @@ def findings_for(host, detections, cvedb, min_cvss, public, add_cve_fn):
 INTERNETDB = "https://internetdb.shodan.io/"
 
 
+INTERNETDB_LIMIT = 1024 * 1024
+
+
+def _valid_internetdb(data):
+    if not isinstance(data, dict):
+        return False
+    for field in ("ports", "cpes", "tags", "vulns"):
+        values = data.get(field, [])
+        if not isinstance(values, list):
+            return False
+        if field == "ports":
+            if any(type(p) is not int or not 1 <= p <= 65535 for p in values):
+                return False
+        elif any(not isinstance(s, str) or len(s) > 1024 or not s.isprintable() for s in values):
+            return False
+    return True
+
+
 def shodan_lookup(ip, timeout=10):
     try:
         req = urllib.request.Request(INTERNETDB + ip, headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read().decode("utf-8"))
+            raw = r.read(INTERNETDB_LIMIT + 1)
+            if len(raw) > INTERNETDB_LIMIT:
+                return {"_error": "brak danych"}
+            data = json.loads(raw.decode("utf-8"))
+            if not _valid_internetdb(data) or "_error" in data or "_none" in data:
+                return {"_error": "brak danych"}
+            return data
     except urllib.error.HTTPError as e:
         return {"_none": True} if e.code == 404 else {"_error": f"HTTP {e.code}"}
     except Exception as e:  # noqa: BLE001
@@ -555,8 +579,9 @@ def shodan_findings(host, data, cvedb):
             f["cves"] = cves
         out.append(f)
 
-    if not data or data.get("_error"):
-        add("INFO", "Shodan: brak odpowiedzi", (data or {}).get("_error", "brak danych"))
+    if not data or not _valid_internetdb(data) or "_error" in data:
+        message = data.get("_error") if isinstance(data, dict) else None
+        add("INFO", "Shodan: brak odpowiedzi", message if isinstance(message, str) else "brak danych")
         return out
     if data.get("_none"):
         add("INFO", "Shodan nie ma danych o tym adresie", "adres nie jest (jeszcze) w indeksie InternetDB")
