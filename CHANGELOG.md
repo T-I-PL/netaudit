@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Naprawiono
+
+- Przy nieobsługiwanym kodowaniu strony program odczytuje zawartość jako UTF-8 z zastępowaniem błędnych znaków.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

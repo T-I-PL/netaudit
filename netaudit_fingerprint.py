@@ -206,12 +206,16 @@ def fetch(url, timeout=6, limit=512 * 1024):
     except Exception:  # noqa: BLE001
         return None
     charset = "utf-8"
-    m = re.search(r"charset=([\w-]+)", headers.get("Content-Type", "") or "")
+    m = re.search(r"""charset\s*=\s*["']?([\w-]{1,40})""", headers.get("Content-Type", "") or "", I)
     if m:
-        charset = m.group(1)
+        name = m[1].lower().replace("_", "-")
+        # Tylko kodowania tekstu, bez kodeków interpretujących sekwencje escape.
+        if re.fullmatch(r"utf-?(?:8|16|32)(?:le|be)?|(?:windows-|cp)125[0-8]|iso-?8859-\d{1,2}|latin-?1|"
+                        r"ascii|shift-jis|big5|gb(?:k|18030|2312)|euc-(?:kr|jp)|koi8-[ru]", name):
+            charset = name
     try:
         body = raw.decode(charset, errors="replace")
-    except LookupError:
+    except (LookupError, UnicodeError):
         body = raw.decode("utf-8", errors="replace")
     t = re.search(r"<title[^>]*>(.*?)</title>", body, re.S | re.I)
     return {"status": status, "headers": {k.lower(): v for k, v in headers.items()}, "body": body,
