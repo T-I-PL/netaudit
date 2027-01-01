@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- An invalid URL in page content or a file listing is skipped without interrupting the remaining links.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

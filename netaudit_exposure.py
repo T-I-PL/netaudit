@@ -193,7 +193,10 @@ def _script_srcs(body, base):
     host = urlsplit(base).netloc
     out = []
     for ref in re.findall(r"""<script[^>]+src\s*=\s*["']([^"']+)""", body, re.I):
-        u = urlsplit(ref)
+        try:
+            u = urlsplit(ref)
+        except ValueError:
+            continue
         if u.scheme and u.netloc and u.netloc != host:
             continue
         full = urljoin(base + "/", ref)
@@ -494,7 +497,10 @@ def walk_listing(base, start_dirs, cancelled=lambda: False):
         if not r or r["status"] != 200 or not LISTING_RX.search(r["body"]):
             continue
         for href in _listing_links(r["body"]):
-            u = urlsplit(urljoin(base + d, href))
+            try:
+                u = urlsplit(urljoin(base + d, href))
+            except ValueError:
+                continue
             if u.netloc != host:
                 continue
             path = unquote(u.path)
@@ -567,7 +573,10 @@ def _dirs_from_page(body, base):
     host = urlsplit(base).netloc
     out = []
     for ref in re.findall(r"""(?:href|src)\s*=\s*["']([^"'#?]+)""", body, re.I):
-        u = urlsplit(ref)
+        try:
+            u = urlsplit(ref)
+        except ValueError:
+            continue
         if u.scheme and u.netloc and u.netloc != host:
             continue
         path = u.path if u.scheme else ref
@@ -756,7 +765,10 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
     # skrypty PHP z linków na stronie: czy serwer w ogóle wykonuje PHP i czy obok leżą ich kopie
     scripts = []
     for ref in re.findall(r"""(?:href|src|action)\s*=\s*["']([^"'#?]+\.php)""", main["body"], re.I):
-        u = urlsplit(ref)
+        try:
+            u = urlsplit(ref)
+        except ValueError:
+            continue
         if u.netloc and u.netloc != urlsplit(base).netloc:
             continue
         pth = u.path if u.scheme else ref
