@@ -50,6 +50,7 @@ def raw(url, limit=64 * 1024, timeout=6):
             "body": data.decode("utf-8", errors="replace"), "headers": {k.lower(): v for k, v in headers.items()}}
 
 
+MASK = "••••••"
 SECRET_LINE = re.compile(r"""((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"""
                          r"""connectionstring|db_pass\w*|auth\w*|credentials?|validationkey|decryptionkey)\w*(?:["']?\])*["']?\s*(?:=>|[:=,])\s*)"""
                          r"""(?:"([^"\n]+)"|'([^'\n]+)'|([^"'\s<,;)}]+))""", re.I)
@@ -202,6 +203,13 @@ def _script_srcs(body, base):
     return out
 
 
+def redact_url(url, mask=True):
+    if not mask:
+        return url
+    url = url.split("?", 1)[0].split("#", 1)[0]
+    return re.sub(r"(^|:)(//)[^/\s]+@", r"\1\2••••••@", url)
+
+
 def scan_client_code(base, main_body, max_js=12, mask=True):
     """Szuka w HTML strony i w jej plikach JS: (1) zaszytych kluczy/tokenów, (2) endpointów z action=.
     Zwraca (findings, endpoints, n_req). Pobiera tylko pliki JS strony – żadnych zapytań zgadywanych."""
@@ -214,9 +222,10 @@ def scan_client_code(base, main_body, max_js=12, mask=True):
             sources.append((url if url.startswith(base) else url, r["body"]))
     seen_secret, groups = set(), {}       # jedna wartość = jedno znalezisko (bez względu na sposób wykrycia)
     endpoints = {}
-    hide = _mask_secret if mask else (lambda v: v)
 
     def _loc(src):
+        if mask:
+            src = redact_url(src)
         return src if src == "/" or not src.startswith(base) else src[len(base):] or "/"
 
     for src, body in sources:
@@ -226,20 +235,20 @@ def scan_client_code(base, main_body, max_js=12, mask=True):
                 if val in seen_secret:
                     continue
                 seen_secret.add(val)
-                groups.setdefault(sev, []).append((name, _loc(src), hide(val) if m.lastindex else "", body, m.start()))
+                groups.setdefault(sev, []).append((name, _loc(src), _mask_secret(val) if name == "klucz AWS" else MASK, body, m.start()))
         for m in SECRET_NAMED.finditer(body):
             val = m.group(2)
             if val in seen_secret or not _looks_secret(val):
                 continue
             seen_secret.add(val)
-            groups.setdefault("WYSOKIE", []).append((m.group(1).lower(), _loc(src), hide(val), body, m.start()))
+            groups.setdefault("WYSOKIE", []).append((m.group(1).lower(), _loc(src), MASK, body, m.start()))
         for m in SECRET_QUERY.finditer(body):
             val = m.group(2)
             if val in seen_secret or not _looks_secret(val):
                 continue
             seen_secret.add(val)
             groups.setdefault("WYSOKIE", []).append((m.group(1).lower() + "= (w adresie żądania)",
-                                                      _loc(src), hide(val), body, m.start()))
+                                                      _loc(src), MASK, body, m.start()))
         for m in ENDPOINT_RX.finditer(body):
             ep = "/" + m.group(1).lstrip("./").lstrip("/")
             endpoints.setdefault(ep, set()).add(m.group(2).lower())
@@ -249,16 +258,12 @@ def scan_client_code(base, main_body, max_js=12, mask=True):
         locs = sorted({loc for _n, loc, _mk, _b, _p in items})
         kinds = sorted({n for n, _loc, _mk, _b, _p in items})
         ev = []
-        for name, loc, mask, body, pos in items[:6]:
-            frag = body[max(0, pos - 24):pos + 48].replace("\n", " ").strip()
+        for name, loc, placeholder, body, pos in items[:6]:
+            # Otoczenie dopasowania może zawierać fragment innego sekretu.
             if mask:
-                frag = SECRET_QUERY.sub(lambda x: x.group(0)[:x.start(2) - x.start(0)] + hide(x.group(2)), frag)
-                frag = SECRET_NAMED.sub(lambda x: x.group(0).split(x.group(2))[0] + hide(x.group(2)), frag)
-            if mask:
-                for _n, rx, _s in SECRET_KNOWN:             # zamaskuj też znane formaty w kontekście
-                    frag = rx.sub(lambda x: hide(x.group(1)) if x.lastindex else "••••••", frag)
-            frag = redact(frag, mask)
-            # etykieta rodzaju (name) zostaje w opisie znaleziska – tłumaczonym; w dowodzie tylko fragment serwera
+                frag = f"{name}: {placeholder}"
+            else:
+                frag = body[max(0, pos - 24):pos + 48].replace("\n", " ").strip()
             ev.append({"url": base + (loc if loc != "/" else "/"), "status": 200, "ctype": "—", "size": 0,
                        "snippet": f"…{frag}…"})
         if sev == "KRYTYCZNE":
@@ -288,8 +293,7 @@ def scan_client_code(base, main_body, max_js=12, mask=True):
     refs = re.findall(r"""<(?:script[^>]+src|link[^>]+href)\s*=\s*["']([^"']+)""", main_body, re.I)
     lib_sources = sources + [(r, "") for r in refs]
     for lib in detect_js_libs(lib_sources):
-        loc = lib["loc"]
-        loc = loc if loc == "/" or not loc.startswith(base) else loc[len(base):] or "/"
+        loc = _loc(lib["loc"])
         findings.append({"sev": "INFO", "title": "__jslib__", "detail": "", "evidence": [], "verify": [],
                          "lib": {"name": lib["name"], "products": lib["products"], "version": lib["version"],
                                  "loc": loc, "base": base}})
