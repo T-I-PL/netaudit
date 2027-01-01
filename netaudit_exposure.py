@@ -50,9 +50,12 @@ def raw(url, limit=64 * 1024, timeout=6):
             "body": data.decode("utf-8", errors="replace"), "headers": {k.lower(): v for k, v in headers.items()}}
 
 
+_PEM = re.compile(r"(-----BEGIN [A-Z0-9 ]{0,48}PRIVATE KEY-----).*?(?=-----END [A-Z0-9 ]{0,48}PRIVATE KEY-----|\Z)", re.S)
+
+
 SECRET_LINE = re.compile(r"""((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"""
                          r"""connectionstring|db_pass\w*|auth\w*|credentials?|validationkey|decryptionkey)\w*(?:["']?\])*["']?\s*(?:=>|[:=,])\s*)"""
-                         r"""(?:"([^"\n]+)"|'([^'\n]+)'|([^"'\s<,;)}]+))""", re.I)
+                         r"""(?:"([^"\n]+)(?:"|\Z)|'([^'\n]+)(?:'|\Z)|([^"'\s<,;)}]+))""", re.I)
 # Wartość w cudzysłowie maskujemy w całości (także ze spacjami), cudzysłowy zostają dla czytelności.
 
 
@@ -70,7 +73,7 @@ def redact(text, mask=True):
     text = SECRET_LINE.sub(_mask_line_value, text)
     text = re.sub(r"^([\w.@-]+):(\$apr1\$|\$2[aby]\$|\{SHA\})?[./0-9A-Za-z$+=]{8,}$", r"\1:••••••", text, flags=re.M)
     text = re.sub(r"(<(?:password|pass|pwd|secret|key|token)[^>]*>)[^<]+(</)", r"\1••••••\2", text, flags=re.I)
-    text = re.sub(r"(-----BEGIN [A-Z ]*PRIVATE KEY-----).*?(-----END)", r"\1 •••••• \2", text, flags=re.S)
+    text = _PEM.sub(r"\1 •••••• ", text)
     return text
 
 
@@ -308,8 +311,9 @@ def evidence(url, r, mask=True):
         names = [unquote(h) for h in _listing_links(r["body"])][:12]
         ev["snippet"] = "Lista plików: " + ", ".join(names)
     else:
-        lines = [ln[:140] for ln in r["body"].replace("\r", "").split("\n") if ln.strip()][:8]
-        ev["snippet"] = redact("\n".join(lines), mask)
+        safe = redact(r["body"], mask)
+        lines = [ln[:140] for ln in safe.splitlines() if ln.strip()][:8]
+        ev["snippet"] = "\n".join(lines)
     return ev
 
 

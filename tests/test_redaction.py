@@ -96,6 +96,11 @@ def test_masks_private_key_body():
     assert "secretmaterial" not in out
     assert out.startswith("-----BEGIN RSA PRIVATE KEY-----")
     assert "-----END" in out
+    for ending in ("\n" + text.splitlines()[-1], ""):
+        body = text.splitlines()[0] + "\n" + "example-material\n" * 12 + ending
+        response = dict(body=body, data=body.encode(), ctype="text/plain", status=200)
+        assert "example-material" not in exq.evidence("https://example.com/a", response)["snippet"]
+        assert "example-material" in exq.evidence("https://example.com/a", response, mask=False)["snippet"]
 
 
 def test_masks_dotnet_connection_string_and_machinekey():
