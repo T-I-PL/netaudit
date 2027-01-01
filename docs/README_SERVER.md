@@ -60,6 +60,7 @@ Opcje `scan`:
 - `--mail-relay`: razem z `--mail` także test open relay (rozmowa SMTP z serwerami MX przerywana przed wysłaniem treści – żadna wiadomość nie wychodzi); wymaga wychodzącego portu 25;
 - `--dkim-selector SELEKTOR…`: dodatkowe selektory DKIM (z nagłówka `DKIM-Signature: s=` wysłanej wiadomości);
 - `--full-tests CEL…`: testssl i nuclei tylko dla tych celów; pozostałe dostają podstawowy test TLS;
+  Oba profile Nuclei wyłączają przekierowania HTTP, również w obrębie tego samego hosta.
 - `--subdomains DOMENA…`: sprawdź też subdomeny, zgłoś nowe i porzucone (nowe nie są skanowane); `--subdomains-ct` pyta dodatkowo crt.sh, który zobaczy nazwę domeny;
 - `-v`: pełny log nmapa na ekranie.
 

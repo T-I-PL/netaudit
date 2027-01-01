@@ -9,7 +9,7 @@ dzięki czemu postęp i przerywanie działają tak samo jak dla nmapa.
 
 Prywatność:
   • oba narzędzia łączą się wyłącznie z testowanymi serwerami (testssl dodatkowo pyta DNS o rekord CAA),
-  • nuclei uruchamiany jest z -ni (bez serwerów OAST/interactsh) i -duc (bez sprawdzania aktualizacji).
+  • nuclei uruchamiany jest z -dr (bez przekierowań), -ni (bez OAST) i -duc (bez sprawdzania aktualizacji).
 """
 import json
 import os
@@ -274,6 +274,7 @@ def plan_nuclei(hosts, workdir, binary, profile="quick", min_sev="low", allow_lo
         if os.path.exists(res):
             os.remove(res)
         cmd = [binary, "-l", lst, "-jsonl", "-o", res, "-silent", "-nc",
+               "-dr",                       # cel przekierowania nie przeszedł kontroli wykluczeń
                "-duc", "-ni",               # bez sprawdzania aktualizacji i bez serwerów OAST (interactsh)
                "-rl", "50", "-c", "10", "-timeout", "10",
                "-severity", ",".join(sevs), "-etags", ",".join(excl)]

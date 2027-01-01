@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Bezpieczeństwo
+
+- Program wyłącza przekierowania HTTP w obu profilach Nuclei, aby nie wysyłać żądań na wykluczone adresy.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

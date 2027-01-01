@@ -60,6 +60,7 @@ Scans need root (UDP for SNMP/IPMI and OS detection), so run the commands with `
 - `--mail-relay`: with `--mail`, also the open relay test (SMTP conversation with the MX servers, ended before any content is sent – no message goes out); needs outgoing port 25;
 - `--dkim-selector SELECTOR…`: additional DKIM selectors (from the `DKIM-Signature: s=` header of a sent message);
 - `--full-tests TARGET…`: testssl and nuclei only for these targets; the others get the basic TLS test;
+  Both Nuclei profiles disable HTTP redirects, including redirects on the same host.
 - `--subdomains DOMAIN…`: also check subdomains, report new and abandoned ones (new ones are not scanned); `--subdomains-ct` additionally asks crt.sh, which will see the domain name;
 - `-v`: full nmap log on screen.
 
