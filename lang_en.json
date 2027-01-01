@@ -1,4 +1,12 @@
 {
+"Osiągnięto limit czasu skanu. Zapisano wyniki ukończonych etapów.": "Scan time limit reached. Results from completed stages were saved.",
+"Osiągnięto limit czasu skanu przed uzyskaniem wyników.": "The scan timed out before results were available.",
+"Osiągnięto limit czasu testów WWW dla adresu: ": "Web check time limit reached for address: ",
+"Osiągnięto limit liczby testowanych stron WWW dla adresu: ": "Web endpoint limit reached for address: ",
+"Osiągnięto łączny limit czasu testów WWW.": "The overall web check time limit was reached.",
+"Osiągnięto limit portów dla nazw pod wspólnym adresem: ": "Port limit reached for names at the same address: ",
+"Niepełne wyniki": "Incomplete results",
+"Skan niepełny. Sprawdź dziennik. Brak wyniku nie potwierdza rozwiązania problemu.": "Incomplete scan. Check the log. A missing result does not confirm that an issue is resolved.",
 "\nPierwszy skan tych adresów – kolejne będą z nim porównywane.": "\nFirst scan of these addresses – later scans will be compared with it.",
 "\nSkan bez uprawnień: bez rozpoznawania systemu i bez UDP.": "\nScan without privileges: no OS detection and no UDP.",
 "\nSkan po nazwie: ": "\nScan by name: ",

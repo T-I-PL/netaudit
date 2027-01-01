@@ -9,7 +9,7 @@ import html
 import re
 
 import netaudit_brand as brand
-from netaudit import SEV, SEV_RANK, host_label
+from netaudit import INCOMPLETE_NOTICE, SEV, SEV_RANK, host_label
 from netaudit_i18n import NT, T, T_html
 
 E = html.escape
@@ -665,6 +665,11 @@ def build_html(findings, hosts, meta, extra_html=""):
     else:
         summary = (f"{scanned}; nie znaleziono problemów."
                    + (f" Poniżej: {pl(n_info, 'informacja', 'informacje', 'informacji')}." if n_info else ""))
+    if meta.get("incomplete"):
+        if problems:
+            summary = INCOMPLETE_NOTICE + " " + summary
+        else:
+            verdict, verdict_sub, summary = "Niepełne wyniki", INCOMPLETE_NOTICE, ""
     if meta.get("compared_to"):
         n_new = sum(1 for f in findings if f.get("new"))
         n_res = len(meta.get("resolved") or [])
@@ -770,6 +775,9 @@ def build_html(findings, hosts, meta, extra_html=""):
                               f"</small></span></li>" for n in meta["new_subdomains"]) + "</ul></section>")
 
     vclass = f"v{SEV_RANK[worst]}" if worst else "vok"
+    if not worst and meta.get("incomplete"):
+        vclass = "v4"
+        bar = "<i class=v4 style=flex:1></i>"
     unmasked = ("" if meta.get("redact", True) else
                 "<div class='unmasked'><strong>Raport bez maskowania haseł.</strong> "
                 "Dowody pokazują hasła, klucze i tokeny jawnym tekstem. Przechowuj ten plik bezpiecznie "
@@ -848,7 +856,8 @@ def build_host_html(e):
              + "</section>")
     meta = {"name": f"Host {e['ip']}" + (f" – {', '.join(e['names'])}" if e["names"] else ""),
             "date": f"pierwszy raz {e['first']}, ostatnio {e['last']}, skanów: {len(e['visits'])}",
-            "targets": [e["ip"]], "app_version": e.get("app_version")}
+            "targets": [e["ip"]], "app_version": e.get("app_version"),
+            "incomplete": bool(e["visits"] and e["visits"][-1].get("incomplete"))}
     return build_html(e["current"], {e["ip"]: host}, meta, extra_html=extra)
 
 
@@ -898,6 +907,7 @@ border-radius:10px;padding:24px 26px;display:grid;grid-template-columns:1.4fr 1f
 .v3.dot,.bar .v3,.sev.v3,.pill.v3,.risk .v3{background:var(--v3)}
 .sev.v4{background:var(--v4)}.issue.v4{--c:var(--v4)}
 .bar .vok{background:var(--ok)}
+.verdict.v4{--c:var(--v4)}.bar .v4{background:var(--v4)}
 .tools{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 0;margin-top:20px;
 display:flex;gap:12px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line)}
 #q{flex:1;min-width:220px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit}

@@ -82,6 +82,12 @@ In a profile the same settings are: `"mail": true`, `"mail_domains": ["example.c
 
 Only one scan runs at a time. A scheduled scan that meets a manual one waits for it to finish.
 
+Web product detection and file checks each have a limit of 16 endpoints and 90 seconds per IP
+across all names. The two stages share 10 minutes. Additional names on a shared IP use at most
+16 ports. The scan has a two-hour budget for data collection, including external tools.
+Cleanup, local analysis and writing reports can take additional time. Check the log for omissions.
+An incomplete scan cannot close earlier findings or serve as a comparison baseline.
+
 ## Schedule
 
 ```

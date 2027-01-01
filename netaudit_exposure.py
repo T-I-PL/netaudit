@@ -12,40 +12,21 @@ Lekki test (ok. 25–35 zapytań na stronę), bezpieczny także dla urządzeń w
 Każde znalezisko jest potwierdzane treścią odpowiedzi, a nie samym kodem 200 – strony zwracające 200 na wszystko
 („miękkie 404”) nie dają fałszywych alarmów.
 """
+import netaudit_net as net
 import re
-import threading
 import uuid
 from urllib.parse import unquote, urljoin, urlsplit
 
-import urllib.error
-import urllib.request
-
-from netaudit_fingerprint import UA, _ctx, fetch
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):
-        return None
-
-
-_RAW = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ctx()), _NoRedirect())
+from netaudit_fingerprint import fetch, read_http
 
 
 def raw(url, limit=64 * 1024, timeout=6):
     """Pobranie BEZ podążania za przekierowaniami. Przekierowanie (np. z HAProxy na stronę logowania)
     to nie jest plik – zwracamy jego kod (30x), a nie stronę docelową."""
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
-    try:
-        r = _RAW.open(req, timeout=timeout)
-        status, headers, data = r.status, r.headers, r.read(limit)
-    except urllib.error.HTTPError as e:
-        status, headers = e.code, e.headers
-        try:
-            data = e.read(limit)
-        except Exception:  # noqa: BLE001
-            data = b""
-    except Exception:  # noqa: BLE001
+    result = read_http(url, timeout, limit)
+    if not result:
         return None
+    status, headers, data, _ = result
     return {"status": status, "ctype": (headers.get("Content-Type") or "").lower(), "data": data,
             "body": data.decode("utf-8", errors="replace"), "headers": {k.lower(): v for k, v in headers.items()}}
 
@@ -208,6 +189,8 @@ def scan_client_code(base, main_body, max_js=12, mask=True):
     sources = [("/", main_body)]
     n_req = 0
     for url in _script_srcs(main_body, base)[:max_js]:
+        if net.web_stopped():
+            break
         r = fetch(url)
         n_req += 1
         if r and r.get("body"):
@@ -473,6 +456,7 @@ def _listing_links(body):
     return out
 
 
+@net.bounded_web
 def walk_listing(base, start_dirs, cancelled=lambda: False):
     """Chodzi po katalogach z włączonym listowaniem i zbiera wszystkie widoczne pliki.
     Zwraca (pliki, katalogi, ucięte)."""
@@ -481,8 +465,8 @@ def walk_listing(base, start_dirs, cancelled=lambda: False):
     seen_dirs, files = set(), []
     truncated = False
     while queue:
-        if cancelled():
-            break
+        if cancelled() or net.web_stopped():
+            return files, sorted(seen_dirs), True
         d, depth = queue.pop(0)
         if d in seen_dirs:
             continue
@@ -491,9 +475,13 @@ def walk_listing(base, start_dirs, cancelled=lambda: False):
             break
         seen_dirs.add(d)
         r = raw(base + d, limit=512 * 1024)
+        if cancelled() or net.web_stopped():
+            return files, sorted(seen_dirs), True
         if not r or r["status"] != 200 or not LISTING_RX.search(r["body"]):
             continue
         for href in _listing_links(r["body"]):
+            if cancelled() or net.web_stopped():
+                return files, sorted(seen_dirs), True
             u = urlsplit(urljoin(base + d, href))
             if u.netloc != host:
                 continue
@@ -589,6 +577,7 @@ def _sev_for_dir(d):
     return "other"
 
 
+@net.bounded_web
 def check(base_url, products=(), public=False, diag=None, mask=True):
     """Zwraca listę znalezisk (bez ip/hostname/port) dla jednej strony.
     base_url – adres strony albo lista alternatyw (http/https)."""
@@ -612,6 +601,8 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
 
     main, base = None, None
     for u in (base_url if isinstance(base_url, list) else [base_url]):
+        if net.web_stopped():
+            return out
         main = fetch(u.rstrip("/") + "/")
         if main:
             base = u.rstrip("/")
@@ -619,6 +610,8 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
     if not main:
         return out
     # „miękkie 404”: czy serwer zwraca 200 na nieistniejące ścieżki
+    if net.web_stopped():
+        return out
     probe = raw(f"{base}/netaudit-{uuid.uuid4().hex[:8]}/")
     soft404 = bool(probe and probe["status"] == 200)
     n_req = 2
@@ -632,10 +625,10 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
         d, _, name = path.rpartition("/")
         ext = name[name.find("."):] if "." in name.lstrip(".") else (name if name.startswith(".") else "")
         key = (d, ext)
-        if key not in baselines:
+        if key not in baselines and not net.web_stopped():
             n_req += 1
             baselines[key] = raw(f"{base}{d}/netaudit-{uuid.uuid4().hex[:8]}{ext}")
-        return baselines[key]
+        return baselines.get(key)
 
     def real_file(path, r):
         """Plik naprawdę istnieje i jest oddawany: 200 bez przekierowania, nie strona HTML/CSS/JS,
@@ -643,6 +636,8 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
         if not r or r["status"] != 200 or not r["data"] or is_page(r):
             return False
         b = baseline(path)
+        if net.web_stopped():
+            return False
         if b and b["status"] == 200 and (b["data"] == r["data"] or
                                          (abs(len(b["data"]) - len(r["data"])) < 32 and b["data"][:200] == r["data"][:200])):
             return False
@@ -662,6 +657,8 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
 
     listed = {"static": [], "sensitive": [], "other": []}
     for d in dirs:
+        if net.web_stopped():
+            return out
         r = raw(f"{base}/{d}/")
         n_req += 1
         if r and r["status"] == 200 and LISTING_RX.search(r["body"]):
@@ -687,6 +684,8 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
             for f in fl[:4]:
                 if verify_left <= 0:
                     break
+                if net.web_stopped():
+                    return out
                 r = raw(base + f, limit=8 * 1024)
                 n_req += 1
                 verify_left -= 1
@@ -729,6 +728,8 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
             "listowanie oznacza brak „Options -Indexes” – ten sam problem obejmie każdy nowy katalog.")
 
     for path, rx, sev, title, why in GENERIC_FILES:
+        if net.web_stopped():
+            return out
         r = raw(base + path)
         n_req += 1
         page_ok = path in ("/phpinfo.php", "/info.php", "/server-status")     # te są stronami HTML
@@ -740,6 +741,8 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
     # --- pliki konfiguracyjne, kopie, zrzuty (niezależnie od rozpoznanej aplikacji)
     for paths, rx, sev, title, why, text_only in CONFIG_FILES:
         for path in paths:
+            if net.web_stopped():
+                return out
             r = raw(base + path)
             n_req += 1
             if not real_file(path, r):
@@ -764,6 +767,8 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
         if pth not in scripts:
             scripts.append(pth)
     for pth in (["/index.php"] + scripts)[:MAX_SCRIPT_COPIES + 1]:
+        if net.web_stopped():
+            return out
         r = raw(base + pth)
         n_req += 1
         if r and r["status"] == 200 and re.match(r"\s*<\?php", r["body"]) and not is_page(r):
@@ -775,6 +780,8 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
                 note(pth, r)
     for pth in scripts[:MAX_SCRIPT_COPIES]:
         for suf in (".bak", "~", ".old"):
+            if net.web_stopped():
+                return out
             r = raw(base + pth + suf)
             n_req += 1
             if real_file(pth + suf, r) and re.match(r"\s*<\?php", r["body"]):
@@ -790,6 +797,8 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
         for path, kind, sev, title, why, pub_only in PRODUCT_CHECKS.get(prod, []):
             if kind == "listing" or (pub_only and not public):
                 continue
+            if net.web_stopped():
+                return out
             r = raw(base + path)
             n_req += 1
             if not r:
@@ -812,6 +821,8 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
 
     # sekrety i endpointy w kodzie wysyłanym do przeglądarki (HTML + pliki JS strony)
     try:
+        if net.web_stopped():
+            return out
         sec, eps, nreq = scan_client_code(base, main["body"], mask=mask)
         n_req += nreq
         out.extend(sec)
@@ -844,20 +855,17 @@ def cert_names(port):
     return seen
 
 
-PER_ADDRESS = 2          # sites tested at once on one address (many names may share one reverse proxy)
-
-
 def check_hosts(hosts, detections, endpoints_fn, public_fn, cancelled=lambda: False, workers=6, log=None,
-                mask=True):
+                mask=True, budget=None):
     """Uruchamia check() dla każdej strony WWW. Zwraca listę znalezisk z ip/hostname/port."""
-    import concurrent.futures as cf
+    budget = budget or net.WebBudget(log)
     jobs = []
-    for ip, h in hosts.items():
-        for port, urls in endpoints_fn(h):
-            pid = f"{port}/tcp"
-            prods = sorted({d["rule"] for d in detections.get(ip, []) if d.get("port") == pid})
-            known = [d["url"] for d in detections.get(ip, []) if d.get("port") == pid and d.get("url")]
-            jobs.append((h, pid, known[:1] + [u for u in urls if u not in known[:1]], prods, public_fn(h["ip"])))
+    for key, port, urls in budget.endpoints(hosts, endpoints_fn, cancelled):
+        h = hosts[key]
+        pid = f"{port}/tcp"
+        prods = sorted({d["rule"] for d in detections.get(key, []) if d.get("port") == pid})
+        known = [d["url"] for d in detections.get(key, []) if d.get("port") == pid and d.get("url")]
+        jobs.append((h, pid, known[:1] + [u for u in urls if u not in known[:1]], prods, public_fn(h["ip"])))
     out = []
     # skan po samym adresie IP, a certyfikat wystawiony na nazwy → przed serwerem są vhosty / reverse proxy
     # (np. HAProxy); bez nazwy w zapytaniu sprawdzamy tylko stronę domyślną, która może być czymś innym
@@ -874,28 +882,17 @@ def check_hosts(hosts, detections, endpoints_fn, public_fn, cancelled=lambda: Fa
                             + ". Najpewniej to reverse proxy (np. HAProxy) albo kilka vhostów: skan po samym adresie IP "
                               "sprawdził tylko stronę domyślną, która może być czymś innym niż te nazwy. Żeby sprawdzić "
                               "konkretną stronę, wpisz w „Cele” nazwę domeny."})
-    limit = {h["ip"]: threading.Semaphore(PER_ADDRESS) for h in hosts.values()}
-
-    def visit(ip, *args):
-        with limit[ip]:
-            return check(*args)
-
-    with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {}
-        for h, pid, urls, prods, pub in jobs:
-            diag = []
-            futs[ex.submit(visit, h["ip"], urls, prods, pub, diag, mask)] = (h, pid, diag)
-        for fut in cf.as_completed(futs):
-            if cancelled():
-                ex.shutdown(wait=False, cancel_futures=True)
-                break
-            h, pid, diag = futs[fut]
-            try:
-                for f in fut.result():
-                    out.append(dict(f, ip=h["ip"], hostname=h.get("hostname", ""), port=pid))
-            except Exception as e:  # noqa: BLE001
-                diag.append(f"błąd: {e}")
-            if log:
-                for line in diag:
-                    log(f"  [ekspozycja] {line}")
+    diags = [[] for _ in jobs]
+    tasks = [(h["ip"], check, (urls, prods, pub, diags[i], mask))
+             for i, (h, pid, urls, prods, pub) in enumerate(jobs)]
+    for i, fut in net.completed_jobs(tasks, workers, cancelled, budget):
+        h, pid, *_ = jobs[i]
+        try:
+            for f in fut.result():
+                out.append(dict(f, ip=h["ip"], hostname=h.get("hostname", ""), port=pid))
+        except Exception as e:  # noqa: BLE001
+            diags[i].append(f"błąd: {e}")
+        if log:
+            for line in diags[i]:
+                log(f"  [ekspozycja] {line}")
     return out

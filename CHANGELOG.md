@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Naprawiono
+
+- Skan ogranicza pracę na jednym adresie IP i czas testów WWW. Po wyczerpaniu czasu zapisuje dostępne wyniki z ostrzeżeniem o niepełnym skanie.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

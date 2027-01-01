@@ -82,6 +82,13 @@ W profilu te same ustawienia to: `"mail": true`, `"mail_domains": ["firma.pl"]`,
 
 Jednocześnie działa tylko jeden skan. Skan z harmonogramu, który trafi na ręczny, czeka na jego koniec.
 
+Rozpoznawanie produktów i sprawdzanie plików WWW mają po 16 punktów końcowych i 90 sekund
+na adres IP łącznie dla wszystkich nazw. Oba etapy razem mają 10 minut. Dla dodatkowych nazw
+pod wspólnym adresem program sprawdza do 16 portów. Zbieranie danych, także przez narzędzia
+zewnętrzne, ma limit dwóch godzin. Zamykanie procesów, analiza lokalna i zapis raportu mogą
+potrwać dłużej. Dziennik wskazuje pominięcia. Niepełny skan nie zamyka wcześniejszych znalezisk
+i nie służy jako podstawa kolejnego porównania.
+
 ## Harmonogram
 
 ```

@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- Scans limit work per IP address and time spent on web checks. Reports flag partial coverage and retain available results after the deadline.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**
