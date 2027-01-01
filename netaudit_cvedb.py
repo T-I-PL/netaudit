@@ -72,8 +72,33 @@ class Cancelled(Exception):
 PRE = {"alpha", "beta", "rc", "pre", "dev", "preview"}
 
 
+MAX_VERSION = 128
+MAX_CPE_NAME = 256
+MAX_CRITERIA = 4096
+CPE_RANGES = ("versionStartIncluding", "versionStartExcluding", "versionEndIncluding", "versionEndExcluding")
+
+
+def _cpe_field(value, limit):
+    return isinstance(value, str) and 0 < len(value) <= limit and value.isprintable()
+
+
+def valid_version(value):
+    return isinstance(value, str) and 0 < len(value) <= MAX_VERSION
+
+
 def _tok(s):
-    return [int(t) if t.isdigit() else t for t in re.findall(r"\d+|[a-z]+", (s or "").lower())]
+    # Porównujemy liczby po długości i cyfrach bez konwersji nieograniczonych danych na int.
+    tokens = []
+    # Wersja i aktualizacja mogą wystąpić razem. Ogranicz wejście przed konwersją.
+    if not isinstance(s, str):
+        return []
+    for t in re.findall(r"[0-9]+|[a-z]+", s[:2 * MAX_VERSION].lower()):
+        if t.isdigit():
+            digits = t.lstrip("0")
+            tokens.append((len(digits), digits))
+        else:
+            tokens.append(t)
+    return tokens
 
 
 def vercmp(a, b):
@@ -82,7 +107,7 @@ def vercmp(a, b):
     for x, y in zip(ta, tb):
         if x == y:
             continue
-        if isinstance(x, int) and isinstance(y, int):
+        if isinstance(x, tuple) and isinstance(y, tuple):
             return -1 if x < y else 1
         if isinstance(x, str) and isinstance(y, str):
             if (x in PRE) != (y in PRE):
@@ -104,6 +129,9 @@ def _generic(v):
 
 def version_matches(ver, v, u, vsi, vse, vei, vee):
     """Czy wykryta wersja `ver` pasuje do wpisu konfiguracji NVD."""
+    if not valid_version(ver) or any(x is not None and x != "" and not _cpe_field(x, MAX_VERSION)
+                                     for x in (v, u, vsi, vse, vei, vee)):
+        return False
     if not _generic(v):
         if vercmp(v, ver) == 0:
             return True
@@ -189,6 +217,11 @@ def _split_cpe23(s):
     return [p.replace("\\", "") for p in re.split(r"(?<!\\):", s)]
 
 
+def _objects(value):
+    if isinstance(value, list):
+        yield from (row for row in value if isinstance(row, dict))
+
+
 def _import_cve(con, item):
     c = item.get("cve") or {}
     cid = c.get("id")
@@ -203,19 +236,24 @@ def _import_cve(con, item):
     con.execute("INSERT OR REPLACE INTO cve VALUES (?,?,?,?,?)",
                 (cid, score, ver, (c.get("published") or "")[:10], desc[:400]))
     rows = set()
-    for conf in c.get("configurations") or []:
-        for node in conf.get("nodes") or []:
-            for m in node.get("cpeMatch") or []:
-                if not m.get("vulnerable"):
+    for conf in _objects(c.get("configurations")):
+        for node in _objects(conf.get("nodes")):
+            for m in _objects(node.get("cpeMatch")):
+                criteria = m.get("criteria")
+                if m.get("vulnerable") is not True or not _cpe_field(criteria, MAX_CRITERIA):
                     continue
-                p = _split_cpe23(m.get("criteria", ""))
-                if len(p) < 7 or p[2] not in ("a", "o"):
+                p = _split_cpe23(criteria)
+                if len(p) < 7 or p[:2] != ["cpe", "2.3"] or p[2] not in ("a", "o"):
+                    continue
+                vendor, product = p[3].lower(), p[4].lower()
+                if not all(_cpe_field(name, MAX_CPE_NAME) for name in (vendor, product)):
+                    continue
+                bounds = tuple(m.get(key) for key in CPE_RANGES)
+                if not all(_cpe_field(x, MAX_VERSION) for x in (p[5], p[6], *bounds) if x is not None):
                     continue
                 if p[2] == "o" and p[3].lower() in GENERAL_OS_VENDORS:
                     continue   # systemy ogólne – poziomu łatek nie da się ustalić skanem
-                rows.add((cid, p[3].lower(), p[4].lower(), p[5], p[6],
-                          m.get("versionStartIncluding"), m.get("versionStartExcluding"),
-                          m.get("versionEndIncluding"), m.get("versionEndExcluding")))
+                rows.add((cid, vendor, product, p[5], p[6], *bounds))
     if rows:
         con.executemany("INSERT INTO cpe_match VALUES (?,?,?,?,?,?,?,?,?)", rows)
 
@@ -499,8 +537,10 @@ class CveDB:
             q = ",".join("?" * len(part))
             for cid, vendor, product in self.con.execute(
                     f"SELECT DISTINCT cve, vendor, product FROM cpe_match WHERE cve IN ({q})", part):
+                if not _cpe_field(product, MAX_CPE_NAME) or (vendor and not _cpe_field(vendor, MAX_CPE_NAME)):
+                    continue
                 lst = prods.setdefault(cid, [])
-                name = product if vendor in ("*", "-", "") or product.startswith(vendor) else f"{vendor} {product}"
+                name = product if not vendor or vendor in ("*", "-") or product.startswith(vendor) else f"{vendor} {product}"
                 name = name.replace("_", " ")
                 if name not in lst:
                     lst.append(name)

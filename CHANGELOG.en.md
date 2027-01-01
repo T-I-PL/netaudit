@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- Import skips malformed CPE fields. Version comparisons also enforce length limits for existing databases.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**
