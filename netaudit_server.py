@@ -95,8 +95,14 @@ QUIET_RX = re.compile(r"^(Stats: |\S.*Timing: About |Initiating |Completed |Disc
                       r"Scanning \S+ \[|Nmap scan report for |Host is up|Read data files|Increasing send delay)")
 
 
+def _terminal_line(text, markers=False):
+    """Zachowaj jeden wiersz komunikatu i pokaż znaki sterujące w postaci tekstu."""
+    keep = (i18n.NT_A, i18n.NT_B) if markers else ()
+    return "".join(c if c.isprintable() or c in keep else ascii(c)[1:-1] for c in text)
+
+
 def out(msg="", err=False):
-    print(T(msg), file=sys.stderr if err else sys.stdout, flush=True)
+    print(_terminal_line(T(msg)), file=sys.stderr if err else sys.stdout, flush=True)
 
 
 def stamp():
@@ -273,7 +279,7 @@ def summary_text(scan, ch, paths):
               [f"{V(n['name'])} {', '.join(n['addrs']) or '–'} ({sd.STATUS[n['status']]})" for n in ch["subdomains"]])
     L.append("")
     L.append("Raport: " + V(", ".join(paths)))
-    return "\n".join(L) + "\n"
+    return "\n".join(_terminal_line(line, markers=True) for line in L) + "\n"
 
 
 def write_reports(scan, scans=None, dest=None):
@@ -418,7 +424,7 @@ def cmd_scan(a):
             raise SystemExit(T("[!] Przerwano."))
         scan = res.get("scan")
         if not scan:
-            raise SystemExit("[!] " + T(res.get("err") or "Skan nie powiódł się."))
+            raise SystemExit("[!] " + _terminal_line(T(res.get("err") or "Skan nie powiódł się.")))
         if a.profile:
             profs = core.load_profiles()
             for p in profs:
@@ -510,7 +516,7 @@ def cmd_subdomains(a):
                       ", ".join(T(sd.SOURCES[s]) for s in r["sources"]), note))
     w = [max(len(row[i]) for row in table) for i in range(5)]
     for row in table:
-        print("  ".join(x.ljust(w[i]) for i, x in enumerate(row)).rstrip())
+        print(_terminal_line("  ".join(x.ljust(w[i]) for i, x in enumerate(row)).rstrip()))
     out("")
     out(sd.summary(res["rows"]))
     return 0
@@ -530,7 +536,7 @@ def cmd_profiles(a):
     hdr = (T("ID"), T("Nazwa"), T("Kategoria"), T("Cele"), T("Ostatni skan"), T("Harmonogram"))
     w = [max(len(str(r[i])) for r in rows + [hdr]) for i in range(6)]
     for r in [hdr] + rows:
-        print("  ".join(str(x).ljust(w[i]) for i, x in enumerate(r)).rstrip())
+        print(_terminal_line("  ".join(str(x).ljust(w[i]) for i, x in enumerate(r)).rstrip()))
     return 0
 
 
@@ -590,8 +596,8 @@ def cmd_history(a):
         c = {k: sum(1 for f in s["findings"] if f["sev"] == k) for k in SEV_ORDER}
         new = sum(1 for f in s["findings"] if f.get("new")) if s.get("compared_to") else "-"
         sevs = " ".join(f"{x}{c[k]:>3}" for x, k in zip(T("K W Ś N").split(), SEV_ORDER[:4]))
-        print(f"{s['id']}  {s['date']}  {(s.get('name') or ' '.join(s['targets']))[:30]:<30}  {sevs}  "
-              + T("nowe:") + f" {new}")
+        line = f"{s['id']}  {s['date']}  {(s.get('name') or ' '.join(s['targets']))[:30]:<30}  {sevs}  "
+        print(_terminal_line(line + T("nowe:") + f" {new}"))
     if not scans:
         out("Historia jest pusta.")
     return 0
