@@ -18,6 +18,7 @@ import re
 import ssl
 import threading
 import urllib.error
+from urllib.parse import urljoin, urlsplit, urlunsplit
 import urllib.request
 
 from netaudit_cvedb import cve_rows
@@ -189,20 +190,69 @@ def _ctx():
     return c
 
 
-_OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ctx()))
+def _origin(url):
+    """Jeden punkt HTTP(S), bez danych logowania i niejednoznacznych postaci adresu."""
+    if not url or len(url) > 8192 or "\\" in url or any(ord(c) <= 32 or ord(c) == 127 for c in url):
+        return None
+    try:
+        u = urlsplit(url)
+        if (u.scheme not in ("http", "https") or not u.hostname or not u.netloc.isascii()
+                or "@" in u.netloc or "%" in u.netloc or u.port == 0):
+            return None
+        return u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80)
+    except ValueError:
+        return None
+
+
+def _local_url(base, ref):
+    """Zasoby i przekierowania muszą zachować protokół, host i port strony."""
+    if not ref or len(ref) > 4096:
+        return None
+    try:
+        url = urljoin(base, ref)
+        target = _origin(url)
+        if not target or target != _origin(base):
+            return None
+        u = urlsplit(url)
+        return urlunsplit((u.scheme, urlsplit(base).netloc, u.path or "/", u.query, ""))
+    except ValueError:
+        return None
+
+
+class _Response(urllib.request.HTTPErrorProcessor):
+    # Obsługujemy statusy i przekierowania sami. Domyślna obsługa przekierowania
+    # w urllib odczytuje całe ciało odpowiedzi przed pobraniem nowego adresu.
+    def http_response(self, request, response):
+        return response
+
+    https_response = http_response
+
+
+_OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ctx()), _Response())
 
 
 def fetch(url, timeout=6, limit=512 * 1024):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+    if not _origin(url):
+        return None
     try:
-        r = _OPENER.open(req, timeout=timeout)
-        status, headers, raw, final = r.status, r.headers, r.read(limit), r.geturl()
-    except urllib.error.HTTPError as e:
-        status, headers, final = e.code, e.headers, url
-        try:
-            raw = e.read(limit)
-        except Exception:  # noqa: BLE001
-            raw = b""
+        for _ in range(6):
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+            r = _OPENER.open(req, timeout=timeout)
+            try:
+                status, headers, final = r.status, r.headers, r.geturl()
+                if status in (301, 302, 303, 307, 308):
+                    target = _local_url(url, headers.get("Location"))
+                    if target:
+                        url = target
+                        continue
+                    raw = b""
+                else:
+                    raw = r.read(limit)
+                break
+            finally:
+                r.close()
+        else:
+            return None
     except Exception:  # noqa: BLE001
         return None
     charset = "utf-8"

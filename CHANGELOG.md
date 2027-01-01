@@ -10,7 +10,8 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ### Bezpieczeństwo
 
-- Odnośniki do skryptów muszą zachować protokół HTTP lub HTTPS, host i port strony. Program pomija błędne adresy i duplikaty.
+- Skaner pobiera tylko skrypty z tego samego adresu co badana strona: z tym samym protokołem, hostem i portem. Pliki lokalne, inne hosty i błędne odnośniki pomija.
+- Skaner podąża za przekierowaniami tylko w obrębie tego samego protokołu, hosta i portu, najwyżej pięć razy. Aby sprawdzić stronę pod innym adresem, dodaj ten adres do celów.
 
 ## [0.27.1] - 2026-12-24
 
