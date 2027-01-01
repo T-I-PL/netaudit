@@ -1585,8 +1585,9 @@ class MainWindow(Gtk.ApplicationWindow):
         if not path:
             return
         try:
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                self.set_domain_file((os.path.basename(path), fh.read(5 * 1024 * 1024)))
+            self.set_domain_file((os.path.basename(path), sd.read_import(path)))
+        except ValueError as e:
+            self.error(str(e))
         except OSError as e:
             self.error(f"Nie udało się odczytać pliku: {NT(str(e))}")
 

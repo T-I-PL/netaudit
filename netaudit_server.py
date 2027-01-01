@@ -484,8 +484,7 @@ def cmd_subdomains(a):
         own = sd.parse_own(a.own if a.own is not None else core.load_settings().get("own_addresses", []))
         imported = []
         if a.import_file:
-            with open(a.import_file, encoding="utf-8", errors="replace") as fh:
-                imported = sd.parse_import(fh.read(), ok[0])
+            imported = sd.parse_import(sd.read_import(a.import_file), ok[0])
             if not imported:
                 raise ValueError(f"W pliku nie ma żadnej nazwy z domeny {V(ok[0])}.")
         if a.own is not None:

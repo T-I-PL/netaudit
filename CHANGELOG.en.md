@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- Name imports detect zone directives within one line. The GUI and CLI reject files larger than 5 MiB without using partial input.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

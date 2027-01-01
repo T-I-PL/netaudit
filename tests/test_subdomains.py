@@ -304,3 +304,12 @@ def test_cli_in_english_has_no_polish(cli, capsys, tmp_path):
             assert not POLISH.search(str(e.value)), e.value
     finally:
         i18n.set_lang("pl")
+
+
+def test_cli_rejects_large_import_before_discovery(cli, tmp_path, monkeypatch):
+    monkeypatch.setattr(sd, "MAX_IMPORT_BYTES", 8)
+    monkeypatch.setattr(sd, "discover", lambda *a, **k: pytest.fail("unexpected discovery"))
+    path = tmp_path / "list.txt"
+    path.write_bytes(b"www\nmail\n")
+    with pytest.raises(SystemExit, match="5 MiB"):
+        cli("subdomains", D, "--import", str(path))

@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Naprawiono
+
+- Import list i stref DNS rozpoznaje dyrektywy w obrębie wiersza. GUI i CLI odrzucają pliki powyżej 5 MiB bez wczytywania części danych.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

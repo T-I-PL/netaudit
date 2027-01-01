@@ -18,6 +18,7 @@ User-facing texts are Polish (they are the translation keys, see netaudit_i18n);
 import concurrent.futures as cf
 import datetime as dt
 import ipaddress
+import io
 import json
 import os
 import re
@@ -103,11 +104,33 @@ def in_domain(name, domain):
     return n if md.DOMAIN_RX.match(n) and not any(x.startswith("_") for x in n.split(".")) else None
 
 
-ZONE_RX = re.compile(r"^\s*\$(ORIGIN|TTL)\b|\sIN\s+(SOA|NS|A|AAAA|CNAME|MX)\s", re.I | re.M)
+MAX_IMPORT_BYTES = 5 * 1024 * 1024
+IMPORT_TOO_LARGE = "Plik z nazwami lub strefą DNS przekracza limit 5 MiB."
+ZONE_RX = re.compile(r"^[ \t]*\$(ORIGIN|TTL)\b|[ \t]IN[ \t]+(SOA|NS|A|AAAA|CNAME|MX)[ \t]", re.I | re.M)
+
+
+def read_import(path):
+    """Read at most the file limit plus one byte. Never import a truncated zone."""
+    with open(path, "rb") as fh:
+        raw = fh.read(MAX_IMPORT_BYTES + 1)
+    if len(raw) > MAX_IMPORT_BYTES:
+        raise ValueError(IMPORT_TOO_LARGE)
+    return raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _plain_names(text, domain):
+    for line in io.StringIO(text):
+        if not line.strip():
+            continue
+        for token in re.finditer(r"[^\s,;]+", line.partition("#")[0]):
+            item = token.group()
+            yield item if "." in item else f"{item}.{domain}"
 
 
 def parse_import(text, domain):
     """Names from a user's file: a BIND zone file or a plain list (full names or first labels)."""
+    if len(text) > MAX_IMPORT_BYTES or len(text.encode("utf-8")) > MAX_IMPORT_BYTES:
+        raise ValueError(IMPORT_TOO_LARGE)
     if ZONE_RX.search(text):
         try:
             zone = dns.zone.from_text(text, origin=domain + ".", relativize=False, check_origin=False)
@@ -116,11 +139,7 @@ def parse_import(text, domain):
         hosts = (dns.rdatatype.A, dns.rdatatype.AAAA, dns.rdatatype.CNAME)
         found = [name.to_text() for name, node in zone.nodes.items() if any(rds.rdtype in hosts for rds in node)]
     else:
-        found = []
-        for line in text.splitlines():
-            for item in re.split(r"[\s,;]+", re.sub(r"#.*", "", line)):
-                if item:
-                    found.append(item if "." in item else f"{item}.{domain}")
+        found = _plain_names(text, domain)
     return sorted({n for n in (in_domain(x, domain) for x in found) if n})
 
 
