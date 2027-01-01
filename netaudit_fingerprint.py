@@ -12,7 +12,8 @@ Ten moduł robi to samo dla stron WWW wykrytych przez nmapa i ocenia:
 Na każdą stronę WWW wysyłane są 1–3 zapytania (strona główna + ewentualnie jedno pobranie wersji).
 Opcjonalnie: dane Shodan InternetDB dla adresów publicznych – to, co widzą masowe skanery.
 """
-import concurrent.futures as cf
+import netaudit_net as net
+import http.client
 import json
 import re
 import ssl
@@ -189,22 +190,61 @@ def _ctx():
     return c
 
 
-_OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ctx()))
+_TLS = _ctx()
+
+
+class _Transport(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+    def __init__(self, deadline):
+        super().__init__(context=_TLS)
+        self.deadline = deadline
+
+    def _open(self, req, cls, **options):
+        def connect(host, **kwargs):
+            connection = cls(host, **kwargs)
+            def response(sock, *args, **kw):
+                self.deadline.watch(sock)
+                return http.client.HTTPResponse(sock, *args, **kw)
+
+            connection.response_class = response
+            return connection
+        return self.do_open(connect, req, **options)
+
+    def http_open(self, req):
+        return self._open(req, http.client.HTTPConnection)
+
+    def https_open(self, req):
+        return self._open(req, http.client.HTTPSConnection, context=_TLS)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def read_http(url, timeout, limit, follow=False):
+    """Jeden limit od pierwszego żądania do końca odczytu treści."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+        with net.Deadline(timeout, net.web_cancelled.get()) as deadline:
+            handlers = [] if follow else [_NoRedirect()]
+            opener = urllib.request.build_opener(_Transport(deadline), *handlers)
+            try:
+                reply = opener.open(req, timeout=deadline.remaining())
+            except urllib.error.HTTPError as error:
+                reply = error
+            with reply:
+                raw = reply.read(limit)
+                deadline.remaining()
+                return reply.status, reply.headers, raw, reply.geturl()
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
 
 
 def fetch(url, timeout=6, limit=512 * 1024):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
-    try:
-        r = _OPENER.open(req, timeout=timeout)
-        status, headers, raw, final = r.status, r.headers, r.read(limit), r.geturl()
-    except urllib.error.HTTPError as e:
-        status, headers, final = e.code, e.headers, url
-        try:
-            raw = e.read(limit)
-        except Exception:  # noqa: BLE001
-            raw = b""
-    except Exception:  # noqa: BLE001
+    result = read_http(url, timeout, limit, follow=True)
+    if not result:
         return None
+    status, headers, raw, final = result
     charset = "utf-8"
     m = re.search(r"charset=([\w-]+)", headers.get("Content-Type", "") or "")
     if m:
@@ -377,30 +417,23 @@ def fingerprint_hosts(hosts, endpoints_fn=None, cancelled=lambda: False, workers
 
     def visit(key, url, diag):
         with limit[hosts[key]["ip"]]:
-            return fingerprint_url(url, diag)
+            return [] if cancelled() else fingerprint_url(url, diag)
 
     if not jobs:
         return res
-    with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-        diags = {}
-        futs = {}
-        for ip, pid, url in jobs:
-            diags[(ip, pid)] = []
-            futs[ex.submit(visit, ip, url, diags[(ip, pid)])] = (ip, pid)
-        for fut in cf.as_completed(futs):
-            if cancelled():
-                ex.shutdown(wait=False, cancel_futures=True)
-                break
-            ip, pid = futs[fut]
-            try:
-                for d in fut.result():
-                    d["port"] = pid
-                    res.setdefault(ip, []).append(d)
-            except Exception as e:  # noqa: BLE001
-                diags[(ip, pid)].append(f"błąd: {e}")
-            if log:
-                for line in diags[(ip, pid)]:
-                    log(f"  [rozpoznawanie] {line}")
+    diags = [[] for _ in jobs]
+    tasks = [(hosts[key]["ip"], visit, (key, url, diags[i])) for i, (key, pid, url) in enumerate(jobs)]
+    for i, fut in net.completed_jobs(tasks, workers, cancelled):
+        ip, pid, _ = jobs[i]
+        try:
+            for d in fut.result():
+                d["port"] = pid
+                res.setdefault(ip, []).append(d)
+        except Exception as e:  # noqa: BLE001
+            diags[i].append(f"błąd: {e}")
+        if log:
+            for line in diags[i]:
+                log(f"  [rozpoznawanie] {line}")
     if log:
         for ip, ds in res.items():
             for d in ds:

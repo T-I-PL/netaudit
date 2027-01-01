@@ -508,3 +508,45 @@ def test_domain_skipped_when_dns_server_does_not_confirm_it():
     logs = []
     assert md.check_domains(["firma.pl"], res, log=logs.append, **fakes([])) == []
     assert any("brak SOA" in x for x in logs)
+
+
+def test_smtp_deadline_includes_greeting(serve):
+    import time
+
+    class Slow(socketserver.StreamRequestHandler):
+        def handle(self):
+            try:
+                for ch in b"220 welcome to this example service\r\n":
+                    self.wfile.write(bytes([ch]))
+                    time.sleep(.04)
+            except OSError:
+                pass
+
+    port = serve(Slow)
+    start = time.monotonic()
+    result = md.smtp_relay_test("127.0.0.1", "example.com", port=port, timeout=.2)
+    assert result["status"] == "unreachable"
+    assert time.monotonic() - start < 1
+
+
+def test_smtp_cancellation_interrupts_partial_line(serve):
+    import time
+    import threading
+
+    arrived = threading.Event()
+    release = threading.Event()
+
+    class Hold(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.wfile.write(b"220 partial")
+            arrived.set()
+            release.wait(3)
+
+    port = serve(Hold)
+    start = time.monotonic()
+    try:
+        result = md.smtp_relay_test("127.0.0.1", "example.com", port=port, timeout=3, cancelled=arrived.is_set)
+        assert arrived.is_set() and result["status"] == "unreachable"
+        assert time.monotonic() - start < 1.5
+    finally:
+        release.set()

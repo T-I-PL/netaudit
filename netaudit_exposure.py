@@ -12,40 +12,22 @@ Lekki test (ok. 25–35 zapytań na stronę), bezpieczny także dla urządzeń w
 Każde znalezisko jest potwierdzane treścią odpowiedzi, a nie samym kodem 200 – strony zwracające 200 na wszystko
 („miękkie 404”) nie dają fałszywych alarmów.
 """
+import netaudit_net as net
 import re
 import threading
 import uuid
 from urllib.parse import unquote, urljoin, urlsplit
 
-import urllib.error
-import urllib.request
-
-from netaudit_fingerprint import UA, _ctx, fetch
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):
-        return None
-
-
-_RAW = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ctx()), _NoRedirect())
+from netaudit_fingerprint import fetch, read_http
 
 
 def raw(url, limit=64 * 1024, timeout=6):
     """Pobranie BEZ podążania za przekierowaniami. Przekierowanie (np. z HAProxy na stronę logowania)
     to nie jest plik – zwracamy jego kod (30x), a nie stronę docelową."""
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
-    try:
-        r = _RAW.open(req, timeout=timeout)
-        status, headers, data = r.status, r.headers, r.read(limit)
-    except urllib.error.HTTPError as e:
-        status, headers = e.code, e.headers
-        try:
-            data = e.read(limit)
-        except Exception:  # noqa: BLE001
-            data = b""
-    except Exception:  # noqa: BLE001
+    result = read_http(url, timeout, limit)
+    if not result:
         return None
+    status, headers, data, _ = result
     return {"status": status, "ctype": (headers.get("Content-Type") or "").lower(), "data": data,
             "body": data.decode("utf-8", errors="replace"), "headers": {k.lower(): v for k, v in headers.items()}}
 
@@ -850,7 +832,6 @@ PER_ADDRESS = 2          # sites tested at once on one address (many names may s
 def check_hosts(hosts, detections, endpoints_fn, public_fn, cancelled=lambda: False, workers=6, log=None,
                 mask=True):
     """Uruchamia check() dla każdej strony WWW. Zwraca listę znalezisk z ip/hostname/port."""
-    import concurrent.futures as cf
     jobs = []
     for ip, h in hosts.items():
         for port, urls in endpoints_fn(h):
@@ -878,24 +859,19 @@ def check_hosts(hosts, detections, endpoints_fn, public_fn, cancelled=lambda: Fa
 
     def visit(ip, *args):
         with limit[ip]:
-            return check(*args)
+            return [] if cancelled() else check(*args)
 
-    with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {}
-        for h, pid, urls, prods, pub in jobs:
-            diag = []
-            futs[ex.submit(visit, h["ip"], urls, prods, pub, diag, mask)] = (h, pid, diag)
-        for fut in cf.as_completed(futs):
-            if cancelled():
-                ex.shutdown(wait=False, cancel_futures=True)
-                break
-            h, pid, diag = futs[fut]
-            try:
-                for f in fut.result():
-                    out.append(dict(f, ip=h["ip"], hostname=h.get("hostname", ""), port=pid))
-            except Exception as e:  # noqa: BLE001
-                diag.append(f"błąd: {e}")
-            if log:
-                for line in diag:
-                    log(f"  [ekspozycja] {line}")
+    diags = [[] for _ in jobs]
+    tasks = [(h["ip"], visit, (h["ip"], urls, prods, pub, diags[i], mask))
+             for i, (h, pid, urls, prods, pub) in enumerate(jobs)]
+    for i, fut in net.completed_jobs(tasks, workers, cancelled):
+        h, pid, *_ = jobs[i]
+        try:
+            for f in fut.result():
+                out.append(dict(f, ip=h["ip"], hostname=h.get("hostname", ""), port=pid))
+        except Exception as e:  # noqa: BLE001
+            diags[i].append(f"błąd: {e}")
+        if log:
+            for line in diags[i]:
+                log(f"  [ekspozycja] {line}")
     return out

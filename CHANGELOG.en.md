@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- Headers and response data share one elapsed-time limit. Cancellation also works before the first response arrives.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

@@ -16,6 +16,7 @@ server/port as arguments, so the tests run against local fakes and never touch t
 
 User-facing texts are Polish (they are the translation keys, see netaudit_i18n); EN lives in lang_en.json.
 """
+import netaudit_net as net
 import base64
 import random
 import re
@@ -258,10 +259,12 @@ def dkim_key(record):
 # ---------------------------------------------------------------------------
 # Active checks: SMTP relay, AXFR, open resolver
 # ---------------------------------------------------------------------------
-def _smtp_reply(f):
+def _smtp_reply(f, deadline):
     lines = []
     while True:
+        deadline.remaining()
         line = f.readline(1024)
+        deadline.remaining()
         if not line:
             raise OSError("połączenie zamknięte przez serwer")
         line = line.decode("utf-8", "replace").rstrip("\r\n")
@@ -277,23 +280,24 @@ def _smtp_reply(f):
     return code, lines
 
 
-def smtp_relay_test(ip, domain, port=25, timeout=10):
+def smtp_relay_test(ip, domain, port=25, timeout=10, cancelled=lambda: False):
     """Asks the server to accept a recipient outside its domains. Never sends DATA – no mail is delivered.
     Returns {"status": open|closed|inconclusive|unreachable, "transcript": [...], "accepted": [(from, to)]}."""
     tr, accepted, soft = [], [], False
     try:
-        with socket.create_connection((ip, port), timeout=timeout) as s:
-            s.settimeout(timeout)
-            f = s.makefile("rb")
+        with net.Deadline(timeout, cancelled) as deadline, \
+                socket.create_connection((ip, port), timeout=deadline.remaining()) as s, s.makefile("rb") as f:
+            deadline.watch(s)
 
             def cmd(line):
+                deadline.remaining()
                 tr.append("C: " + line)
                 s.sendall(line.encode() + b"\r\n")
-                code, lines = _smtp_reply(f)
+                code, lines = _smtp_reply(f, deadline)
                 tr.extend("S: " + x for x in lines)
                 return code
 
-            code, lines = _smtp_reply(f)
+            code, lines = _smtp_reply(f, deadline)
             tr.extend("S: " + x for x in lines)
             if code != 220:
                 return {"status": "unreachable", "transcript": tr, "accepted": []}
@@ -542,7 +546,7 @@ def _a_of(res, host, log):
 
 
 def check_domain(domain, res, relay=False, extra_selectors=(), exposed=lambda ip: True, log=print,
-                 smtp_test=smtp_relay_test, axfr=axfr_test, res_test=resolver_test, tested=None):
+                 smtp_test=None, axfr=axfr_test, res_test=resolver_test, tested=None, cancelled=lambda: False):
     """All findings for one domain. `tested` collects IPs already tested for relay/AXFR/resolver (shared between
     domains, so one MX or NS serving many domains is talked to only once per check)."""
     tested = tested if tested is not None else {}
@@ -607,7 +611,7 @@ def check_domain(domain, res, relay=False, extra_selectors=(), exposed=lambda ip
                     continue
                 tested[key] = True
                 log(f"  [poczta/DNS] test open relay: {host} ({ip}):25")
-                r = smtp_test(ip, domain)
+                r = smtp_test(ip, domain) if smtp_test else smtp_relay_test(ip, domain, cancelled=cancelled)
                 log(f"  [poczta/DNS]   open relay {ip}: {r['status']}")
                 if r["status"] != "open":
                     continue
@@ -682,7 +686,7 @@ def check_domains(domains, resolver=None, relay=False, extra_selectors=(), expos
     for d in domains:
         if cancelled():
             break
-        out += check_domain(d, res, relay, extra_selectors, exposed, log, tested=tested, **tests)
+        out += check_domain(d, res, relay, extra_selectors, exposed, log, tested=tested, cancelled=cancelled, **tests)
     for ip, host in dns_hosts:
         if cancelled():
             break
