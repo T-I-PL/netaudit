@@ -50,6 +50,13 @@ def raw(url, limit=64 * 1024, timeout=6):
             "body": data.decode("utf-8", errors="replace"), "headers": {k.lower(): v for k, v in headers.items()}}
 
 
+MASK = "••••••"
+_SERVER_SETTING = re.compile(r"^[ \t\ufeff]*(?:SetEnv|php_(?:admin_)?value)\b", re.I | re.M)
+_DB_CALL = re.compile(r"\b(?:PDO|mysqli|real_connect|(?:mysqli?|pg|odbc|oci|sqlsrv)_(?:p?connect|real_connect|"
+                      r"new_connect))\b\s*(?:\(|::)", re.I)
+_BLOCK_VALUE = re.compile(r"(?:^[ \t]*|[:-][ \t]+)(?:[!&][^ \t\r\n]+[ \t]+){0,2}[|>][-+1-9]{0,2}(?=[ \t\r\n]|\Z)", re.M)
+
+
 SECRET_LINE = re.compile(r"""((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"""
                          r"""connectionstring|db_pass\w*|auth\w*|credentials?|validationkey|decryptionkey)\w*(?:["']?\])*["']?\s*(?:=>|[:=,])\s*)"""
                          r"""(?:"([^"\n]+)"|'([^'\n]+)'|([^"'\s<,;)}]+))""", re.I)
@@ -67,6 +74,8 @@ def redact(text, mask=True):
     który chce zobaczyć, jakie hasło faktycznie wyciekło; raport dostaje wtedy wyraźne ostrzeżenie."""
     if not mask:
         return text
+    if _SERVER_SETTING.search(text) or _DB_CALL.search(text) or _BLOCK_VALUE.search(text):
+        return MASK
     text = SECRET_LINE.sub(_mask_line_value, text)
     text = re.sub(r"^([\w.@-]+):(\$apr1\$|\$2[aby]\$|\{SHA\})?[./0-9A-Za-z$+=]{8,}$", r"\1:••••••", text, flags=re.M)
     text = re.sub(r"(<(?:password|pass|pwd|secret|key|token)[^>]*>)[^<]+(</)", r"\1••••••\2", text, flags=re.I)
@@ -308,8 +317,9 @@ def evidence(url, r, mask=True):
         names = [unquote(h) for h in _listing_links(r["body"])][:12]
         ev["snippet"] = "Lista plików: " + ", ".join(names)
     else:
-        lines = [ln[:140] for ln in r["body"].replace("\r", "").split("\n") if ln.strip()][:8]
-        ev["snippet"] = redact("\n".join(lines), mask)
+        safe = redact(r["body"], mask)
+        lines = [ln[:140] for ln in safe.splitlines() if ln.strip()][:8]
+        ev["snippet"] = "\n".join(lines)
     return ev
 
 

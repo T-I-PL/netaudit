@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Security
+
+- Masked reports omit snippets containing server directives, PHP connection calls or YAML block values. The location and response metadata remain available.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**
