@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- Profile import rejects malformed parameter lists before saving changes. The desktop app and CLI still list older profiles with invalid lists and flag them as invalid.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

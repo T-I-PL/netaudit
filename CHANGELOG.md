@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Naprawiono
+
+- Import profili odrzuca błędne listy parametrów przed zapisaniem zmian. Starsze profile z takimi błędami pozostają widoczne na liście w aplikacji i w terminalu.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

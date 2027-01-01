@@ -178,6 +178,19 @@ PROFILE_KEYS = ("exposure", "name", "targets", "exclude", "ports", "custom_ports
 MAX_TARGETS = 256
 
 
+def valid_profile_lists(params):
+    """CLI i GUI oczekują list napisów. Brak ograniczenia pełnych testów zapisujemy jako null."""
+    if not isinstance(params, dict):
+        return False
+    for key in ("targets", "exclude", "mail_domains", "dkim_selectors", "subdomains", "full_names"):
+        if key not in params or (key == "full_names" and params[key] is None):
+            continue
+        values = params[key]
+        if not isinstance(values, list) or not all(isinstance(item, str) for item in values):
+            return False
+    return True
+
+
 def load_profiles():
     try:
         with open(PROFILES, encoding="utf-8") as fh:

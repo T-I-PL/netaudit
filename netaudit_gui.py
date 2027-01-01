@@ -2144,7 +2144,8 @@ class MainWindow(Gtk.ApplicationWindow):
             t = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
             t.set_markup(("★ " if pr.get("favorite") else "") + f"<b>{NT(html.escape(pr['name']))}</b>")
             m = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
-            tg = " ".join(pr["params"].get("targets", []))
+            pp = pr.get("params")
+            tg = " ".join(pp.get("targets", [])) if core.valid_profile_lists(pp) else T("Niepoprawny format profilu.")
             m.set_markup(f"<small>{NT(html.escape(tg))}"
                          + (f" · {NT(html.escape(pr['category']))}" if pr.get("favorite") and pr.get("category") else "")
                          + (f" · ostatnio {pr['last_run']}" if pr.get("last_run") else "") + "</small>")
@@ -2160,6 +2161,9 @@ class MainWindow(Gtk.ApplicationWindow):
     def on_profile_row(self, lb, row):
         pr = next((p for p in load_profiles() if p["id"] == row.profile_id), None)
         if pr and not self.job:
+            if not core.valid_profile_lists(pr.get("params")):
+                self.error("Niepoprawny format profilu.")
+                return
             self.current_profile = pr
             self.load_form(pr["params"])
 
