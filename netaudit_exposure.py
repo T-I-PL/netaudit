@@ -296,16 +296,23 @@ def scan_client_code(base, main_body, max_js=12, mask=True):
     return findings, endpoints, n_req
 
 
+def redact_url(url, mask=True):
+    if not mask:
+        return url
+    url = url.split("?", 1)[0].split("#", 1)[0]
+    return re.sub(r"(^|:)(//)[^/\s]+@", r"\1\2••••••@", url)
+
+
 def evidence(url, r, mask=True):
     """Dowód: co dokładnie odpowiedział serwer (bez ujawniania sekretów)."""
-    ev = {"url": url, "status": r["status"], "ctype": r["ctype"].split(";")[0] or "-", "size": len(r["data"])}
+    ev = {"url": redact_url(url, mask), "status": r["status"], "ctype": r["ctype"].split(";")[0] or "-", "size": len(r["data"])}
     data = r["data"]
     if data[:4] == b"PK\x03\x04":
         ev["snippet"] = "(archiwum ZIP – nagłówek PK)"
     elif data[:2] == b"\x1f\x8b":
         ev["snippet"] = "(archiwum GZIP)"
     elif LISTING_RX.search(r["body"]):
-        names = [unquote(h) for h in _listing_links(r["body"])][:12]
+        names = [redact_url(unquote(h), mask)[:140] for h in _listing_links(r["body"])][:12]
         ev["snippet"] = "Lista plików: " + ", ".join(names)
     else:
         lines = [ln[:140] for ln in r["body"].replace("\r", "").split("\n") if ln.strip()][:8]

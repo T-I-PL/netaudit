@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Bezpieczeństwo
+
+- Przy włączonym maskowaniu nowy raport nie przejmuje treści dowodów ze starszego skanu. Adresy w podglądzie nie zawierają danych logowania ani parametrów.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

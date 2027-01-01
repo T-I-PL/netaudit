@@ -129,7 +129,14 @@ def compare_with_previous(scan):
     cur = {fkey(f) for f in scan["findings"]}
     for f in scan["findings"]:
         f["new"] = fkey(f) not in old
-    scan["resolved"] = [f for f in prev["findings"] if fkey(f) not in cur]
+    for f in prev["findings"]:
+        if fkey(f) in cur:
+            continue
+        if scan.get("params", {}).get("redact", True):
+            # Starsze skany mogły przechować niezamaskowane dane także w opisie.
+            f = {k: f[k] for k in ("sev", "title", "ip", "hostname", "port", "site") if k in f}
+            f["detail"] = "Szczegóły są w poprzednim skanie."
+        scan["resolved"].append(f)
     scan["compared_to"] = {"id": prev["id"], "date": prev["date"]}
 
 
