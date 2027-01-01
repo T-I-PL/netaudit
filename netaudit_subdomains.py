@@ -15,6 +15,7 @@ a CNAME to a known hosting service, everything else is "check" and waits for the
 
 User-facing texts are Polish (they are the translation keys, see netaudit_i18n); EN lives in lang_en.json.
 """
+import netaudit_net as net
 import concurrent.futures as cf
 import datetime as dt
 import ipaddress
@@ -84,6 +85,11 @@ STATUS = {"own": "Twój serwer", "check": "Do sprawdzenia", "foreign": "Cudzy se
           "gone": "Nie działa", "error": "Błąd DNS"}
 STATUS_ORDER = list(STATUS)
 CRTSH = "https://crt.sh/"
+CT_MAX_BYTES = 64 * 1024 * 1024
+CT_MAX_ROW = 65536
+CT_MAX_FIELDS = 32
+CT_MAX_ROWS = 50000
+CT_MAX_NAMES = 10000
 MAX_NAMES = 2000
 WORKERS = 10
 
@@ -165,16 +171,101 @@ def names_from_scans(raw_dir, scans):
     return out
 
 
-def names_from_ct(domain, timeout=40, limit=64 * 1024 * 1024, opener=urllib.request.urlopen):
+class CTDataError(ValueError):
+    pass
+
+
+def _ct_rows(stream, limit, cancelled):
+    """Frame one flat JSON object at a time. Bound it before decoding its fields."""
+    state = "array"
+    row = bytearray()
+    quoted = escaped = False
+    fields = rows = total = 0
+    while True:
+        if cancelled():
+            raise Cancelled()
+        chunk = stream.read(min(65536, limit - total + 1))
+        if cancelled():
+            raise Cancelled()
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise CTDataError()
+        for ch in chunk:
+            if row:
+                if len(row) >= CT_MAX_ROW:
+                    raise CTDataError()
+                row.append(ch)
+                if escaped:
+                    escaped = False
+                elif quoted and ch == ord("\\"):
+                    escaped = True
+                elif ch == ord('"'):
+                    quoted = not quoted
+                elif not quoted:
+                    if ch in b"{[]":
+                        raise CTDataError()
+                    if ch == ord(","):
+                        fields += 1
+                        if fields > CT_MAX_FIELDS:
+                            raise CTDataError()
+                    if ch == ord("}"):
+                        try:
+                            yield json.loads(row.decode("utf-8"))
+                        except ValueError as exc:
+                            raise CTDataError() from exc
+                        row.clear()
+                        state = "separator"
+                continue
+            if ch in b" \t\r\n":
+                continue
+            if state == "array" and ch == ord("["):
+                state = "first"
+            elif state in ("first", "separator") and ch == ord("]"):
+                state = "done"
+            elif state == "separator" and ch == ord(","):
+                state = "next"
+            elif state in ("first", "next") and ch == ord("{"):
+                rows += 1
+                if rows > CT_MAX_ROWS:
+                    raise CTDataError()
+                row.append(ch)
+                fields = 1
+            else:
+                raise CTDataError()
+    if state != "done":
+        raise CTDataError()
+
+
+def names_from_ct(domain, timeout=40, limit=CT_MAX_BYTES, opener=None, cancelled=lambda: False):
     """Names from public certificate logs. One request to crt.sh, which learns the domain name."""
     url = CRTSH + "?" + urllib.parse.urlencode({"q": "%." + domain, "output": "json"})
     req = urllib.request.Request(url, headers={"User-Agent": "NetAudit"})
-    with opener(req, timeout=timeout) as r:
-        rows = json.loads(r.read(limit).decode("utf-8", "replace"))
     out = set()
-    for row in rows:
-        out.update((row.get("name_value") or "").split("\n"))
-        out.add(row.get("common_name") or "")
+    try:
+        with net.service_response(req, timeout, cancelled, opener) as r:
+            for row in _ct_rows(r, max(0, min(limit, CT_MAX_BYTES)), cancelled):
+                if not ("name_value" in row or "common_name" in row):
+                    raise CTDataError()
+                for key in ("name_value", "common_name"):
+                    value = row.get(key)
+                    if value is None:
+                        continue
+                    if not isinstance(value, str):
+                        raise CTDataError()
+                    for name in value.split("\n"):
+                        if not name:
+                            continue
+                        if len(name) > 255 or not name.isprintable():
+                            raise CTDataError()
+                        out.add(name)
+                        if len(out) > CT_MAX_NAMES:
+                            raise CTDataError()
+    except TimeoutError as exc:
+        if cancelled():
+            raise Cancelled() from exc
+        raise
     return out
 
 
@@ -282,7 +373,7 @@ def sort_rows(rows):
 # ---------------------------------------------------------------------------
 def discover(domain, own=(), sources=("dict", "axfr", "scans"), imported=(), raw_dir="", scans=(), servers=None,
              log=lambda m: None, progress=lambda frac: None, cancelled=lambda: False, res=None, resolve=lookup,
-             ct=names_from_ct, axfr=md.axfr_test):
+             ct=None, axfr=md.axfr_test):
     """Search one domain. Returns {"domain", "date", "sources", "rows": [...], "warnings": [...]}; a row has
     name, addrs, cnames, status, note, sources. Raises ValueError when DNS does not confirm the domain."""
     warnings = []
@@ -331,9 +422,16 @@ def discover(domain, own=(), sources=("dict", "axfr", "scans"), imported=(), raw
     if "scans" in sources:
         log(f"Poprzednie skany: {add(names_from_scans(raw_dir, scans), 'scans')}")
     if "ct" in sources:
+        check()
         log("Pytam crt.sh o certyfikaty domeny…")
         try:
-            log(f"crt.sh: {add(ct(domain), 'ct')}")
+            items = names_from_ct(domain, cancelled=cancelled) if ct is None else ct(domain)
+            check()
+            log(f"crt.sh: {add(items, 'ct')}")
+        except Cancelled:
+            raise
+        except CTDataError:
+            warn("Pominięto dane z crt.sh z powodu błędu formatu lub przekroczenia limitu.")
         except Exception as e:  # noqa: BLE001 – the service is often overloaded; the search goes on without it
             warn(f"crt.sh nie odpowiedział ({NT(str(e) or type(e).__name__)}). Lista powstała bez tego źródła, "
                  "spróbuj później.")

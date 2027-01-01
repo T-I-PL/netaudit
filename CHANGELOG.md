@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Naprawiono
+
+- Opcjonalne dane z crt.sh są odczytywane po jednym rekordzie z ograniczeniem rozmiaru, liczby pól, nazw i czasu. Można przerwać trwający odczyt.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**

@@ -304,3 +304,16 @@ def test_cli_in_english_has_no_polish(cli, capsys, tmp_path):
             assert not POLISH.search(str(e.value)), e.value
     finally:
         i18n.set_lang("pl")
+
+
+def test_certificate_source_receives_cancellation(resolver, monkeypatch):
+    stop = threading.Event()
+
+    def service(domain, *, cancelled):
+        stop.set()
+        assert cancelled()
+        raise sd.Cancelled()
+
+    monkeypatch.setattr(sd, "names_from_ct", service)
+    with pytest.raises(sd.Cancelled):
+        search(resolver, sources=("ct",), cancelled=stop.is_set)
