@@ -20,7 +20,7 @@ import threading
 import urllib.error
 import urllib.request
 
-from netaudit_cvedb import cve_rows
+from netaudit_cvedb import cve_rows, valid_version
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 I = re.I
@@ -71,7 +71,7 @@ RULES = [
          part="a", kind="mail", special="exchange", kev_always=True,
          discover=("server", r"Microsoft-IIS", "/owa/auth/logon.aspx"),
          match=[("hdr:x-owa-version", r"."), ("body", r"/owa/auth/|Outlook Web App|OwaPage")],
-         version=[("hdr:x-owa-version", r"(\d+\.\d+\.\d+(?:\.\d+)?)"),
+         version=[("hdr:x-owa-version", r"(?<!\d)(\d+\.\d+\.\d+(?:\.\d+)?)"),
                   ("body", r"/owa/(?:auth/)?(\d{2}\.\d+\.\d+(?:\.\d+)?)/")]),
     dict(id="sharepoint", name="Microsoft SharePoint", vendor=None,
          products=["sharepoint_server", "sharepoint_enterprise_server"], part="a", kind="app", kev_always=True,
@@ -257,7 +257,9 @@ def _version(rule, resp, base_url):
 
 
 def _transform(rule, v):
-    if rule.get("transform") == "rcversion" and v.isdigit():
+    if not valid_version(v):
+        return None
+    if rule.get("transform") == "rcversion" and v.isdecimal():
         n = int(v)
         return f"{n // 10000}.{n // 100 % 100}.{n % 100}"
     return v
@@ -421,6 +423,8 @@ def pl(n, one, few, many):
 
 
 def _exchange_eol(build):
+    if not valid_version(build):
+        return None
     v = [int(x) for x in re.findall(r"\d+", build)[:3]]
     if len(v) < 3:
         return None

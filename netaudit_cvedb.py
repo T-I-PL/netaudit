@@ -72,6 +72,10 @@ class Cancelled(Exception):
 PRE = {"alpha", "beta", "rc", "pre", "dev", "preview"}
 
 
+def valid_version(value):
+    return isinstance(value, str) and 0 < len(value) <= 128
+
+
 def _tok(s):
     return [int(t) if t.isdigit() else t for t in re.findall(r"\d+|[a-z]+", (s or "").lower())]
 

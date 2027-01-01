@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- An oversized Exchange build number is treated as an unknown version so the other results can still be saved.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**
