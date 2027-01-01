@@ -354,12 +354,21 @@ _ENV = r"^\s*[A-Z][A-Z0-9_]{2,}\s*="
 _PHPCFG = r"<\?php|define\s*\(\s*['\"]DB_|\$db_?pass|password\s*[=>]"
 _SECRET = (r"""["']?(password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token|"""
            r"""connectionstring|db_pass\w*|private[_-]?key)["']?\s*[:=]\s*["']?[^\s"',}]{3,}""")
+
+_HTPASSWD = re.compile(r"[^:\s<>{}]+:(?:\$apr1\$[./0-9A-Za-z]{8}\$[./0-9A-Za-z]{22}|\$2[aby]\$\d\d\$[./0-9A-Za-z]{53}|"
+                       r"\{SHA\}[A-Za-z0-9+/]{27}=|[./0-9A-Za-z]{13})", re.I)
+
+
+def _htpasswd(body):
+    entries = [line.strip() for line in body.splitlines() if line.strip()]
+    return bool(entries) and all(_HTPASSWD.fullmatch(line) for line in entries)
+
+
 CONFIG_FILES = [
     (["/.env.bak", "/.env.old", "/.env.local", "/.env.production", "/.env.dev", "/.env.example.bak"], _ENV,
      "KRYTYCZNE", "Plik .env dostępny z sieci",
      "Zmienne środowiskowe aplikacji – zwykle hasła do bazy i klucze API.", True),
-    (["/.htpasswd"], r"\A(\s*[^:\s<>{}]+:(\$apr1\$[./0-9A-Za-z]{8}\$[./0-9A-Za-z]{22}|\$2[aby]\$\d\d\$[./0-9A-Za-z]{53}|"
-     r"\{SHA\}[A-Za-z0-9+/]{27}=|[./0-9A-Za-z]{13})\s*\n?)+\s*\Z", "KRYTYCZNE",
+    (["/.htpasswd"], _htpasswd, "KRYTYCZNE",
      "Plik z hasłami serwera WWW dostępny (.htpasswd)",
      "Skróty haseł do chronionych katalogów – można je łamać offline.", True),
     (["/.htaccess"], r"^\s*(RewriteEngine\s+(on|off)|RewriteRule\s+\S+\s+\S+|Options\s+[-+]?\w|Deny\s+from|"
@@ -744,7 +753,9 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
             n_req += 1
             if not real_file(path, r):
                 continue
-            if rx.startswith("^(PK"):
+            if callable(rx):
+                ok = rx(r["body"])
+            elif rx.startswith("^(PK"):
                 ok = r["data"][:4] == b"PK\x03\x04" or r["data"][:2] == b"\x1f\x8b"
             else:
                 ok = bool(re.search(rx, r["body"], re.I | re.M | re.S))
