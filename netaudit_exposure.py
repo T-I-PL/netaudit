@@ -296,11 +296,27 @@ def scan_client_code(base, main_body, max_js=12, mask=True):
     return findings, endpoints, n_req
 
 
+MASK = "••••••"
+
+
+def redact_url(url, mask=True):
+    if not mask:
+        return url
+    url = url.split("?", 1)[0].split("#", 1)[0]
+    return re.sub(r"(^|:)(//)[^/\s]+@", r"\1\2••••••@", url)
+
+
 def evidence(url, r, mask=True):
     """Dowód: co dokładnie odpowiedział serwer (bez ujawniania sekretów)."""
-    ev = {"url": url, "status": r["status"], "ctype": r["ctype"].split(";")[0] or "-", "size": len(r["data"])}
+    ev = {"url": redact_url(url, mask), "status": r["status"], "ctype": r["ctype"].split(";")[0] or "-", "size": len(r["data"])}
     data = r["data"]
-    if data[:4] == b"PK\x03\x04":
+    # Eksport może nie mieć nagłówka ani nazw pól. Zachowaj tylko metadane.
+    path = unquote(url.split("?", 1)[0].split("#", 1)[0]).lower()
+    if mask and (path.endswith((".csv", ".tsv", ".sql", ".pgp", ".gpg"))
+                 or ev["ctype"].strip().lower() in {"text/csv", "text/tab-separated-values", "application/sql",
+                                                    "text/sql", "application/pgp-keys"}):
+        ev["snippet"] = MASK
+    elif data[:4] == b"PK\x03\x04":
         ev["snippet"] = "(archiwum ZIP – nagłówek PK)"
     elif data[:2] == b"\x1f\x8b":
         ev["snippet"] = "(archiwum GZIP)"
