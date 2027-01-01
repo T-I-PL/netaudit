@@ -20,7 +20,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 import urllib.error
 import urllib.request
 
-from netaudit_fingerprint import UA, _ctx, fetch
+from netaudit_fingerprint import UA, _ctx, _web_ip, _web_open, fetch
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -36,7 +36,7 @@ def raw(url, limit=64 * 1024, timeout=6):
     to nie jest plik – zwracamy jego kod (30x), a nie stronę docelową."""
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
     try:
-        r = _RAW.open(req, timeout=timeout)
+        r = _web_open(_RAW, req, timeout, _NoRedirect())
         status, headers, data = r.status, r.headers, r.read(limit)
     except urllib.error.HTTPError as e:
         status, headers = e.code, e.headers
@@ -878,7 +878,11 @@ def check_hosts(hosts, detections, endpoints_fn, public_fn, cancelled=lambda: Fa
 
     def visit(ip, *args):
         with limit[ip]:
-            return check(*args)
+            token = _web_ip.set(ip)
+            try:
+                return check(*args)
+            finally:
+                _web_ip.reset(token)
 
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {}

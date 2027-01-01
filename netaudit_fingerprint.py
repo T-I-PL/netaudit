@@ -12,6 +12,8 @@ Ten moduł robi to samo dla stron WWW wykrytych przez nmapa i ocenia:
 Na każdą stronę WWW wysyłane są 1–3 zapytania (strona główna + ewentualnie jedno pobranie wersji).
 Opcjonalnie: dane Shodan InternetDB dla adresów publicznych – to, co widzą masowe skanery.
 """
+import contextvars
+import http.client
 import concurrent.futures as cf
 import json
 import re
@@ -189,13 +191,51 @@ def _ctx():
     return c
 
 
-_OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ctx()))
+_web_ip = contextvars.ContextVar("web_ip", default=None)
+_TLS = _ctx()
+
+
+class _Transport(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+    def __init__(self):
+        super().__init__(context=_TLS)
+
+    def _open(self, req, cls, **options):
+        ip = _web_ip.get()
+        if ip and (req.has_proxy() or req._tunnel_host):
+            # Adres wybrałoby proxy. Nie łącz się ani przez nie, ani z pominięciem ustawień użytkownika.
+            raise OSError()
+
+        def connect(host, **kwargs):
+            connection = cls(host, **kwargs)
+            if ip:
+                # Nie rozwiązuj nazwy ponownie. Host i SNI wciąż odpowiadają nazwie strony.
+                create = connection._create_connection
+                connection._create_connection = lambda addr, *a, **k: create((ip, addr[1]), *a, **k)
+
+            return connection
+        return self.do_open(connect, req, **options)
+
+    def http_open(self, req):
+        return self._open(req, http.client.HTTPConnection)
+
+    def https_open(self, req):
+        return self._open(req, http.client.HTTPSConnection, context=_TLS)
+
+
+def _web_open(default, req, timeout, *handlers):
+    if not _web_ip.get():
+        return default.open(req, timeout=timeout)
+    opener = urllib.request.build_opener(_Transport(), *handlers)
+    return opener.open(req, timeout=timeout)
+
+
+_OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_TLS))
 
 
 def fetch(url, timeout=6, limit=512 * 1024):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
     try:
-        r = _OPENER.open(req, timeout=timeout)
+        r = _web_open(_OPENER, req, timeout)
         status, headers, raw, final = r.status, r.headers, r.read(limit), r.geturl()
     except urllib.error.HTTPError as e:
         status, headers, final = e.code, e.headers, url
@@ -377,7 +417,11 @@ def fingerprint_hosts(hosts, endpoints_fn=None, cancelled=lambda: False, workers
 
     def visit(key, url, diag):
         with limit[hosts[key]["ip"]]:
-            return fingerprint_url(url, diag)
+            token = _web_ip.set(hosts[key]["ip"])
+            try:
+                return fingerprint_url(url, diag)
+            finally:
+                _web_ip.reset(token)
 
     if not jobs:
         return res
