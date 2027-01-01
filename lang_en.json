@@ -1,4 +1,5 @@
 {
+"Pominięto nuclei dla celu podanego przez nazwę: ": "Skipping nuclei for a target specified by name: ",
 "\nPierwszy skan tych adresów – kolejne będą z nim porównywane.": "\nFirst scan of these addresses – later scans will be compared with it.",
 "\nSkan bez uprawnień: bez rozpoznawania systemu i bez UDP.": "\nScan without privileges: no OS detection and no UDP.",
 "\nSkan po nazwie: ": "\nScan by name: ",

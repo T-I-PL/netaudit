@@ -11,6 +11,8 @@ Prywatność:
   • oba narzędzia łączą się wyłącznie z testowanymi serwerami (testssl dodatkowo pyta DNS o rekord CAA),
   • nuclei uruchamiany jest z -ni (bez serwerów OAST/interactsh) i -duc (bez sprawdzania aktualizacji).
 """
+import ipaddress
+from netaudit_net import DEFAULT_SCOPE
 import json
 import os
 import re
@@ -90,11 +92,28 @@ def tls_endpoints(host):
     return out
 
 
-def web_endpoints(host):
-    name = _bracket(_name_for(host))
+def web_endpoints(host, scope=DEFAULT_SCOPE, log=None):
+    # Nie wolno zlecać zewnętrznemu narzędziu ponownego rozwiązywania nazwy.
+    ip = host.get("ip")
+    if not isinstance(ip, str) or "%" in ip:
+        return []
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return []
+    target = host.get("target_name")
+    if target is not None and not isinstance(target, str):
+        return []
+    if scope.excluded(ip, target):
+        return []
+    if target and target != ip:
+        if log:
+            log("Pominięto nuclei dla celu podanego przez nazwę: " + target)
+        return []
+    name = _bracket(str(address))
     out = []
     for p in host["ports"]:
-        if p["proto"] != "tcp":
+        if p["proto"] != "tcp" or type(p.get("port")) is not int or not 1 <= p["port"] <= 65535:
             continue
         n = p["name"] or ""
         if "http" not in n and p["port"] not in (80, 443, 8080, 8443):
@@ -258,12 +277,13 @@ def parse_testssl(path, host, port):
 # ---------------------------------------------------------------------------
 # nuclei
 # ---------------------------------------------------------------------------
-def plan_nuclei(hosts, workdir, binary, profile="quick", min_sev="low", allow_login=False):
+def plan_nuclei(hosts, workdir, binary, profile="quick", min_sev="low", allow_login=False,
+                scope=DEFAULT_SCOPE, log=None):
     jobs = []
     sevs = NUCLEI_SEVERITIES[NUCLEI_SEVERITIES.index(min_sev):] if min_sev in NUCLEI_SEVERITIES else NUCLEI_SEVERITIES[1:]
     excl = NUCLEI_EXCLUDE + ([] if allow_login else ["default-login"])
     for h in hosts.values():
-        eps = web_endpoints(h)
+        eps = web_endpoints(h, scope, log)
         if not eps:
             continue
         safe = _file_id(h)

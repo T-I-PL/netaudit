@@ -7,6 +7,7 @@ NetAudit – scan engine without a user interface (shared by the desktop app and
 Katalog danych: $XDG_DATA_HOME/netaudit (domyślnie ~/.local/share/netaudit); wersja serwerowa ustawia
 XDG_DATA_HOME przed importem, np. na /var/lib.
 """
+import netaudit_net as net
 import concurrent.futures as cf
 import datetime as dt
 import fcntl
@@ -325,6 +326,7 @@ class ScanJob(threading.Thread):
     def __init__(self, params, privileged, on_line, on_progress, on_done, dispatch=_direct):
         super().__init__(daemon=True)
         self._ui = dispatch
+        self.scope = net.ScanScope(params.get("targets", []), params.get("exclude", []))
         self.p, self.priv = params, privileged
         self.on_line, self.on_progress, self.on_done = on_line, on_progress, on_done
         self.proc = None
@@ -629,7 +631,8 @@ class ScanJob(threading.Thread):
                 extra_jobs += ext.plan_testssl(full, self.raw, testssl)
             if nuclei:
                 extra_jobs += ext.plan_nuclei(full, self.raw, nuclei, p["nuclei"],
-                                              p.get("nuclei_sev", "low"), p.get("nuclei_login", False))
+                                              p.get("nuclei_sev", "low"), p.get("nuclei_login", False),
+                                              scope=self.scope, log=self._log)
             extra = []
             for i, (label, cmd, parse) in enumerate(extra_jobs, 1):
                 self._exec(f"Testy dodatkowe {i} z {len(extra_jobs)}: {label}", cmd)

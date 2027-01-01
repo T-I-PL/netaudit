@@ -90,8 +90,9 @@ def test_result_files_are_separate_for_every_name(tmp_path):
     assert len(set(files)) == 3
     assert [cmd[-1] for _, cmd, _ in tls] == ["a.example.com:443", "b-c.example.com:443", "b.c.example.com:443"]
     assert os.path.basename(files[0]) == "testssl_192_0_2_10_443.json"
-    nuc = ext.plan_nuclei(views, str(tmp_path), "nuclei")
-    assert len({cmd[cmd.index("-l") + 1] for _, cmd, _ in nuc}) == 3
+    # These three virtual sites cannot use the address-only external planner.
+    assert ext.plan_nuclei(views, str(tmp_path), "nuclei") == []
+    assert not list(tmp_path.glob("nuclei_*"))
 
 
 def test_finding_key_is_unchanged_without_site():
