@@ -80,14 +80,16 @@ def _bracket(h):
     return f"[{h}]" if ":" in h else h
 
 
-def tls_endpoints(host):
-    out = []
+def _tls_ports(host):
     for p in host["ports"]:
         if p["proto"] != "tcp":
             continue
         if p.get("tunnel") == "ssl" or "ssl-cert" in p.get("scripts", {}) or p["name"] in ("https", "https-alt"):
-            out.append(p["port"])
-    return out
+            yield p["port"]
+
+
+def tls_endpoints(host):
+    return list(_tls_ports(host))
 
 
 def web_endpoints(host):
@@ -111,18 +113,33 @@ def testssl_file(host, port, workdir):
     return os.path.join(workdir, f"testssl_{_file_id(host)}_{port}.json")
 
 
-def drop_basic_tls(host, workdir, scripts):
+def drop_basic_tls(host, workdir, scripts, completed=None):
     """Ports checked by testssl do not need the same findings from nmap's basic TLS scripts again."""
     for p in host["ports"]:
-        if p["proto"] == "tcp" and os.path.exists(testssl_file(host, p["port"], workdir)):
+        if p["proto"] != "tcp":
+            continue
+        path = testssl_file(host, p["port"], workdir)
+        if (completed is None or path in completed) and os.path.exists(path):
             p["scripts"] = {k: v for k, v in p.get("scripts", {}).items() if k not in scripts}
 
 
-def plan_testssl(hosts, workdir, binary):
+TESTSSL_PER_ADDRESS = 8
+TESTSSL_MAX_JOBS = 64
+
+
+def plan_testssl(hosts, workdir, binary, log=None, on_incomplete=lambda: None):
     """Zwraca listę (etykieta, polecenie, funkcja_parsująca)."""
-    jobs = []
+    jobs, counts, examples = [], {}, []
+    skipped = 0
     for h in hosts.values():
-        for port in tls_endpoints(h):
+        ip = h["ip"]
+        for port in _tls_ports(h):
+            if counts.get(ip, 0) >= TESTSSL_PER_ADDRESS or len(jobs) >= TESTSSL_MAX_JOBS:
+                skipped += 1
+                if len(examples) < 5:
+                    examples.append(f"{_bracket(ip)}:{port}")
+                continue
+            counts[ip] = counts.get(ip, 0) + 1
             name = _name_for(h)
             v6 = ":" in h["ip"]
             jf = testssl_file(h, port, workdir)
@@ -137,6 +154,10 @@ def plan_testssl(hosts, workdir, binary):
             cmd.append(f"{_bracket(name)}:{port}")
             jobs.append((f"testssl {name}:{port}", cmd,
                          (lambda jf=jf, h=h, port=port: parse_testssl(jf, h, port))))
+    if skipped:
+        on_incomplete()
+        if log:
+            log(f"Pominięte testy TLS po osiągnięciu limitu: {skipped} ({', '.join(examples)})")
     return jobs
 
 
@@ -195,13 +216,14 @@ def chain_finding(finding):
 
 
 def parse_testssl(path, host, port):
-    if not os.path.exists(path):
-        return []
+    """None oznacza niedokończony lub nieprawidłowy plik, [] oznacza brak znalezisk."""
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except (ValueError, OSError):
-        return []
+        return None
+    if not isinstance(data, list) or not all(isinstance(row, dict) for row in data):
+        return None
     pid = f"{port}/tcp"
     out, ciphers = [], {}
 

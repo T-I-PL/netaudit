@@ -48,6 +48,7 @@ def _read_version():
 
 
 VERSION = _read_version()
+INCOMPLETE_NOTICE = "Skan niepełny. Sprawdź dziennik. Brak wyniku nie potwierdza rozwiązania problemu."
 
 SEV = ["KRYTYCZNE", "WYSOKIE", "ŚREDNIE", "NISKIE", "INFO"]
 SEV_RANK = {s: i for i, s in enumerate(SEV)}

@@ -82,6 +82,10 @@ In a profile the same settings are: `"mail": true`, `"mail_domains": ["example.c
 
 Only one scan runs at a time. A scheduled scan that meets a manual one waits for it to finish.
 
+Full TLS checks with testssl.sh are limited to 8 per IP address across all names and 64 per scan.
+The time limits are 3 minutes per check and 15 minutes for the TLS stage. If work is skipped or times out,
+the report is marked incomplete and the log identifies the affected checks.
+
 ## Schedule
 
 ```

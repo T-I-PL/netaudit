@@ -82,6 +82,10 @@ W profilu te same ustawienia to: `"mail": true`, `"mail_domains": ["firma.pl"]`,
 
 Jednocześnie działa tylko jeden skan. Skan z harmonogramu, który trafi na ręczny, czeka na jego koniec.
 
+Pełne testy TLS z testssl.sh mają limit 8 na adres IP łącznie dla wszystkich nazw i 64 na skan.
+Limit czasu wynosi 3 minuty na test i 15 minut na cały etap TLS. Po pominięciu testów lub wyczerpaniu czasu
+raport jest oznaczony jako niepełny, a szczegóły trafiają do dziennika.
+
 ## Harmonogram
 
 ```

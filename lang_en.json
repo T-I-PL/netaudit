@@ -1,4 +1,10 @@
 {
+"Nie ukończono testu TLS: ": "TLS check did not finish: ",
+"Przekroczono limit czasu testu TLS: ": "TLS check timed out: ",
+"Limit czasu etapu TLS. Pominięto test: ": "TLS stage timed out. Skipped check: ",
+"Pominięte testy TLS po osiągnięciu limitu: ": "TLS checks skipped after reaching the limit: ",
+"Niepełne wyniki": "Incomplete results",
+"Skan niepełny. Sprawdź dziennik. Brak wyniku nie potwierdza rozwiązania problemu.": "Incomplete scan. Check the log. A missing result does not confirm that an issue is resolved.",
 "\nPierwszy skan tych adresów – kolejne będą z nim porównywane.": "\nFirst scan of these addresses – later scans will be compared with it.",
 "\nSkan bez uprawnień: bez rozpoznawania systemu i bez UDP.": "\nScan without privileges: no OS detection and no UDP.",
 "\nSkan po nazwie: ": "\nScan by name: ",

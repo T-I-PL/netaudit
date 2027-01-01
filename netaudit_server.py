@@ -241,14 +241,16 @@ def summary_text(scan, ch, paths):
              f"Hosty: {len(scan['hosts'])}")
     L.append("Cele: " + V(" ".join(scan["targets"])))
     L.append("Znaleziska: " + ", ".join(f"{s} {c[s]}" for s in SEV_ORDER))
+    if scan.get("incomplete"):
+        L.append(na.INCOMPLETE_NOTICE)
     if not scan.get("params", {}).get("redact", True):
         L.append("UWAGA: raport bez maskowania haseł – dowody zawierają jawne hasła i klucze.")
     L.append("")
-    if ch["first"]:
+    if ch["first"] and not scan.get("incomplete"):
         L.append("Pierwszy skan tych celów – brak porównania.")
-    else:
+    elif not ch["first"]:
         L.append(f"Porównanie ze skanem z {scan['compared_to']['date']}:")
-        if not has_changes(ch):
+        if not has_changes(ch) and not scan.get("incomplete"):
             L.append("  bez zmian")
 
         def block(title, rows):

@@ -15,6 +15,7 @@ import os
 import pty
 import re
 import shutil
+import select
 import signal
 import socket
 import subprocess
@@ -118,7 +119,7 @@ def delete_scan(sid):
 
 def compare_with_previous(scan):
     prev = next((s for s in list_scans()
-                 if s.get("target_key") == scan["target_key"] and s["id"] != scan["id"]), None)
+                 if not s.get("incomplete") and s.get("target_key") == scan["target_key"] and s["id"] != scan["id"]), None)
     scan["compared_to"] = None
     scan["resolved"] = []
     if not prev:
@@ -129,7 +130,8 @@ def compare_with_previous(scan):
     cur = {fkey(f) for f in scan["findings"]}
     for f in scan["findings"]:
         f["new"] = fkey(f) not in old
-    scan["resolved"] = [f for f in prev["findings"] if fkey(f) not in cur]
+    if not scan.get("incomplete"):
+        scan["resolved"] = [f for f in prev["findings"] if fkey(f) not in cur]
     scan["compared_to"] = {"id": prev["id"], "date": prev["date"]}
 
 
@@ -260,7 +262,7 @@ def build_host_index(scans):
                                                  "times": 0})
                 pe["last"], pe["svc"], pe["times"] = sc["date"], svc or pe["svc"], pe["times"] + 1
             e["visits"].append({"id": sc["id"], "date": sc["date"], "name": sc.get("name") or " ".join(sc["targets"]),
-                                "ports": ports, "findings": fs,
+                                "ports": ports, "findings": fs, "incomplete": sc.get("incomplete", False),
                                 "counts": {s_: sum(1 for f in fs if f["sev"] == s_) for s_ in na.SEV}})
     for e in idx.values():
         last = e["visits"][-1]
@@ -283,6 +285,22 @@ def _make_ctty():
 
 class JobCancelled(Exception):
     pass
+
+
+TESTSSL_JOB_SECONDS = 180
+TESTSSL_STAGE_SECONDS = 900
+
+
+def _stop_group(proc):
+    """Zamknij również potomków, nawet gdy lider grupy zakończył się wcześniej."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        # Zachowaj PID lidera do wysłania ostatniego sygnału do grupy.
+        time.sleep(0.25)
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait(timeout=1)
 
 
 def is_v6(t):
@@ -329,11 +347,15 @@ class ScanJob(threading.Thread):
         self.on_line, self.on_progress, self.on_done = on_line, on_progress, on_done
         self.proc = None
         self.cancelled = False
+        self.incomplete = False
         self.id = dt.datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
         self.raw = os.path.join(RAW_DIR, self.id)
         self.logbuf = [f"NetAudit {na.VERSION} – skan rozpoczęty {dt.datetime.now():%Y-%m-%d %H:%M:%S}\n"]
         self.pn = self.no_ping()
         self.groups = []                 # [(first name, [other names on the same address], ipv6)]
+
+    def _mark_incomplete(self):
+        self.incomplete = True
 
     def _fail(self, msg):
         """Błąd lub brak wyników: log trafia na dysk, żeby dało się go później przejrzeć."""
@@ -487,21 +509,40 @@ class ScanJob(threading.Thread):
                     na.new_site(host, name, [dict(p, scripts={}) for p in host["ports"]
                                              if p["proto"] == "tcp" and p["port"] in ports])
 
-    def _exec(self, stage, cmd):
+    def _exec(self, stage, cmd, timeout=None):
         """Uruchamia polecenie w pseudoterminalu – nmap wypisuje postęp (procent, czas do końca)
         tylko wtedy, gdy pisze do terminala; przez zwykły potok milczy do końca skanu."""
+        t0 = time.monotonic()
+
+        def wait_interval():
+            if self.cancelled:
+                raise JobCancelled()
+            if timeout is None:
+                return 0.2
+            remaining = timeout - (time.monotonic() - t0)
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return min(0.2, remaining)
+
+        wait_interval()
         self._ui(self.on_progress, stage, None)
         self._log("$ " + " ".join(cmd))
-        t0 = time.time()
         master, slave = pty.openpty()
         try:
             self.proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave,
                                          start_new_session=True, close_fds=True, preexec_fn=_make_ctty)
+        except BaseException:
+            os.close(master)
+            raise
         finally:
             os.close(slave)
         buf = b""
         try:
+            events = select.poll()
+            events.register(master, select.POLLIN)
             while True:
+                if not events.poll(max(1, int(1000 * wait_interval()))):
+                    continue
                 try:
                     data = os.read(master, 4096)
                 except OSError:          # EIO: proces zakończył się i zamknął terminal
@@ -532,13 +573,56 @@ class ScanJob(threading.Thread):
                                       pct / 100)
             if buf.strip():
                 self._log(buf.decode("utf-8", errors="replace"))
+            # Zamknięcie terminala nie oznacza jeszcze zakończenia procesu.
+            while True:
+                interval = wait_interval()
+                try:
+                    rc = self.proc.wait(timeout=interval)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:  # również Ctrl+C w wersji serwerowej
+            if self.proc.returncode is None:
+                _stop_group(self.proc)
+            raise
         finally:
             os.close(master)
-        rc = self.proc.wait()
-        self._log(f"Czas etapu: {fmt_duration(time.time() - t0)}")
+        self._log(f"Czas etapu: {fmt_duration(time.monotonic() - t0)}")
         if self.cancelled:
             raise JobCancelled()
         return rc
+
+    def _run_extra_jobs(self, tls_jobs, nuclei_jobs):
+        total = len(tls_jobs) + len(nuclei_jobs)
+        extra, completed_tls = [], set()
+        tls_end = time.monotonic() + TESTSSL_STAGE_SECONDS
+        for i, (label, cmd, parse) in enumerate(tls_jobs, 1):
+            if self.cancelled:
+                raise JobCancelled()
+            remaining = tls_end - time.monotonic()
+            if remaining <= 0:
+                self._mark_incomplete()
+                self._log("Limit czasu etapu TLS. Pominięto test: " + label)
+                continue
+            stage = f"Testy dodatkowe {i} z {total}: {label}"
+            try:
+                rc = self._exec(stage, cmd, timeout=min(remaining, TESTSSL_JOB_SECONDS))
+            except subprocess.TimeoutExpired:
+                self._mark_incomplete()
+                self._log("Przekroczono limit czasu testu TLS: " + label)
+                continue
+            # Po przerwaniu plik może być niepełny. Zachowaj wtedy podstawowe wyniki nmapa.
+            results = parse() if not rc else None
+            if results is None:
+                self._mark_incomplete()
+                self._log("Nie ukończono testu TLS: " + label)
+                continue
+            completed_tls.add(cmd[cmd.index("--jsonfile") + 1])
+            extra += results
+        for i, (label, cmd, parse) in enumerate(nuclei_jobs, len(tls_jobs) + 1):
+            self._exec(f"Testy dodatkowe {i} z {total}: {label}", cmd)
+            extra += parse()
+        return extra, completed_tls
 
     def run(self):
         started = dt.datetime.now()
@@ -615,7 +699,7 @@ class ScanJob(threading.Thread):
                         shodan[ip] = fp.shodan_lookup(ip)
 
             # --- dodatkowe narzędzia (po nmapie, bo potrzebują listy portów)
-            extra_jobs = []
+            tls_jobs = []
             testssl = p.get("tls") == "testssl" and ext.testssl_path()
             nuclei = p.get("nuclei", "off") != "off" and ext.nuclei_path()
             full = {k: h for k, h in views.items() if wants_full_tests(p, h)}
@@ -626,17 +710,16 @@ class ScanJob(threading.Thread):
                 if missed:
                     self._log("Bez pełnych testów, bo nie znaleziono otwartych portów: " + ", ".join(missed))
             if testssl:
-                extra_jobs += ext.plan_testssl(full, self.raw, testssl)
+                tls_jobs = ext.plan_testssl(full, self.raw, testssl, log=self._log,
+                                            on_incomplete=self._mark_incomplete)
+            nuclei_jobs = []
             if nuclei:
-                extra_jobs += ext.plan_nuclei(full, self.raw, nuclei, p["nuclei"],
-                                              p.get("nuclei_sev", "low"), p.get("nuclei_login", False))
-            extra = []
-            for i, (label, cmd, parse) in enumerate(extra_jobs, 1):
-                self._exec(f"Testy dodatkowe {i} z {len(extra_jobs)}: {label}", cmd)
-                extra += parse()
+                nuclei_jobs = ext.plan_nuclei(full, self.raw, nuclei, p["nuclei"],
+                                               p.get("nuclei_sev", "low"), p.get("nuclei_login", False))
+            extra, completed_tls = self._run_extra_jobs(tls_jobs, nuclei_jobs)
             if testssl and p.get("full_names") is not None:
                 for h in full.values():
-                    ext.drop_basic_tls(h, self.raw, na.NSE_TLS)
+                    ext.drop_basic_tls(h, self.raw, na.NSE_TLS, completed=completed_tls)
 
             mailf = self._mail_dns(hosts, ctx) if p.get("mail") else []
             watched, domainf = self._watch_subdomains()
@@ -706,6 +789,8 @@ class ScanJob(threading.Thread):
             }
             if watched:
                 scan["subdomains"] = watched
+            if self.incomplete:
+                scan["incomplete"] = True
             compare_with_previous(scan)
             self._save_log()
             save_scan(scan)
@@ -787,11 +872,6 @@ class ScanJob(threading.Thread):
 
     def cancel(self):
         self.cancelled = True
-        if self.proc and self.proc.poll() is None:
-            try:
-                os.killpg(self.proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
 
 
 class CveUpdateJob(threading.Thread):
@@ -868,6 +948,7 @@ def report_meta(scan, scans=None):
             "app_version": scan.get("app_version") or "przed 0.9.0",
             "trend": trend_rows(scan, scans),
             "duration": scan.get("duration"), "compared_to": scan.get("compared_to"),
+            "incomplete": scan.get("incomplete", False),
             "context": scan.get("params", {}).get("context", "auto"),
             "redact": scan.get("params", {}).get("redact", True),
             "resolved": scan.get("resolved", []), "new_subdomains": new_subdomains(scan)}
