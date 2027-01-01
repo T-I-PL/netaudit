@@ -86,7 +86,7 @@ SECRET_KNOWN = [
     ("token Slack", re.compile(r"\b(xox[baprs]-[0-9A-Za-z-]{10,})"), "WYSOKIE"),
     ("token GitHub", re.compile(r"\b(gh[pousr]_[0-9A-Za-z]{30,})"), "WYSOKIE"),
     ("klucz Stripe", re.compile(r"\b(sk_live_[0-9A-Za-z]{16,})"), "WYSOKIE"),
-    ("token JWT", re.compile(r"\b(eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{6,})"), "WYSOKIE"),
+    ("token JWT", re.compile(r"(?<![A-Za-z0-9_-])(eyJ[A-Za-z0-9_-]{8,4096}\.[A-Za-z0-9_-]{8,16384}\.[A-Za-z0-9_-]{6,4096})"), "WYSOKIE"),
 ]
 # Nazwane przypisania w kodzie: nazwa klucza, potem wartość w cudzysłowie.
 SECRET_NAMED = re.compile(
@@ -100,8 +100,8 @@ SECRET_QUERY = re.compile(
 SECRET_PLACEHOLDERS = {"your_api_key", "your-api-key", "api_key_here", "changeme", "placeholder", "example",
                        "xxxxxxxxxxxx", "undefined", "null", "token", "secret", "password"}
 # Endpointy backendu sterowane parametrem action= – tylko do WYPISANIA (pasywnie), nigdy nie odpytujemy.
-ENDPOINT_RX = re.compile(r"""([A-Za-z0-9_./-]+\.(?:php|aspx?|jsp|cgi|do|py|rb))\?(?:[A-Za-z0-9_]+=[^"'&\s]*&)*"""
-                         r"""action=([A-Za-z0-9_]+)""", re.I)
+ENDPOINT_RX = re.compile(r"""(?<![A-Za-z0-9_./-])([A-Za-z0-9_./-]{1,512}\.(?:php|aspx?|jsp|cgi|do|py|rb))\?(?:[A-Za-z0-9_]{1,64}=[^"'&\s]{0,256}&){0,16}"""
+                         r"""action=([A-Za-z0-9_]{1,128})(?![A-Za-z0-9_])""", re.I)
 
 
 # Biblioteki JS po stronie klienta: wersję bierzemy z nazwy pliku (pewne) i z typowych banerów w treści.
@@ -353,7 +353,7 @@ GENERIC_FILES = [
 _ENV = r"^\s*[A-Z][A-Z0-9_]{2,}\s*="
 _PHPCFG = r"<\?php|define\s*\(\s*['\"]DB_|\$db_?pass|password\s*[=>]"
 _SECRET = (r"""["']?(password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token|"""
-           r"""connectionstring|db_pass\w*|private[_-]?key)["']?\s*[:=]\s*["']?[^\s"',}]{3,}""")
+           r"""connectionstring|db_pass\w{0,80}|private[_-]?key)["']?\s*[:=]\s*["']?[^\s"',}]{3,}""")
 CONFIG_FILES = [
     (["/.env.bak", "/.env.old", "/.env.local", "/.env.production", "/.env.dev", "/.env.example.bak"], _ENV,
      "KRYTYCZNE", "Plik .env dostępny z sieci",
