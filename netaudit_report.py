@@ -611,7 +611,7 @@ def evidence_html(f, hosts):
                             if e.get("snippet") else ""))       # "(…)" = our own note, translated
             continue
         parts.append(f"<div class='evl'><a href='{E(e['url'])}' rel='noopener noreferrer'>{NT(E(e['url']))}</a> → "
-                     f"HTTP {e['status']}, {E(e.get('ctype') or '-')}, {e.get('size', 0)} B</div>"
+                     f"HTTP {E(str(e['status']))}, {E(e.get('ctype') or '-')}, {E(str(e.get('size', 0)))} B</div>"
                      + (f"<pre>{ev_snippet(E(e['snippet']))}</pre>" if e.get("snippet") else ""))
     if cmds:
         parts.append("<div class='evl'>Sprawdź sam:</div>" + "".join(f"<pre class='cmd'>{NT(E(c))}</pre>" for c in cmds))
@@ -721,7 +721,7 @@ def build_html(findings, hosts, meta, extra_html=""):
         h = hosts[ip]
         fs = sorted(by_ip.get(ip, []), key=lambda f: SEV_RANK[f["sev"]])
         ports = "".join(
-            f"<tr><td class='ip'>{p['port']}/{E(p['proto'])}</td><td>{E(p.get('name') or '')}</td>"
+            f"<tr><td class='ip'>{E(str(p['port']))}/{E(p['proto'])}</td><td>{E(p.get('name') or '')}</td>"
             f"<td>{E(' '.join(x for x in (p.get('product'), p.get('version')) if x))}</td>"
             f"<td class='mut'>{E(p.get('extrainfo') or '')}</td></tr>"
             for p in sorted(h.get("ports", []), key=lambda p: (p["proto"], p["port"])))
