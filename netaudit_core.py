@@ -7,6 +7,7 @@ NetAudit – scan engine without a user interface (shared by the desktop app and
 Katalog danych: $XDG_DATA_HOME/netaudit (domyślnie ~/.local/share/netaudit); wersja serwerowa ustawia
 XDG_DATA_HOME przed importem, np. na /var/lib.
 """
+import netaudit_storage as storage
 import concurrent.futures as cf
 import datetime as dt
 import fcntl
@@ -88,32 +89,62 @@ def host_to_json(h):
     return d
 
 
+def _read_scan(fd, sid):
+    if not storage.valid_id(sid):
+        raise ValueError("Niepoprawny identyfikator skanu")
+    with storage.reader(fd, sid + ".json") as fh:
+        data = json.load(fh)
+    # Do porównań i limitu historii wliczaj tylko użyteczne skany.
+    if (not isinstance(data, dict) or data.get("id") != sid
+            or not isinstance(data.get("started"), str) or not isinstance(data.get("date", ""), str)
+            or not isinstance(data.get("targets"), list) or not all(isinstance(t, str) for t in data["targets"])
+            or not isinstance(data.get("findings"), list) or not isinstance(data.get("hosts"), list)):
+        raise ValueError("Niepoprawny plik danych")
+    for f in data["findings"]:
+        if (not isinstance(f, dict) or not isinstance(f.get("ip"), str) or not isinstance(f.get("title"), str)
+                or not isinstance(f.get("port"), (int, str)) or f.get("sev") not in na.SEV):
+            raise ValueError("Niepoprawny plik danych")
+    for h in data["hosts"]:
+        if not isinstance(h, dict) or not isinstance(h.get("ip"), str) or not isinstance(h.get("ports", []), list):
+            raise ValueError("Niepoprawny plik danych")
+        for port in h.get("ports", []):
+            if not isinstance(port, dict) or "port" not in port or "proto" not in port:
+                raise ValueError("Niepoprawny plik danych")
+    started = dt.datetime.fromisoformat(data["started"])
+    data.setdefault("date", started.strftime("%Y-%m-%d %H:%M"))
+    return data
+
+
+def load_scan(sid):
+    with storage.directory(SCAN_DIR, create=False) as fd:
+        return _read_scan(fd, sid)
+
+
 def list_scans():
     out = []
     if not os.path.isdir(SCAN_DIR):
         return out
-    for fn in os.listdir(SCAN_DIR):
-        if fn.endswith(".json"):
-            try:
-                with open(os.path.join(SCAN_DIR, fn), encoding="utf-8") as fh:
-                    out.append(json.load(fh))
-            except Exception:
-                pass
+    with storage.directory(SCAN_DIR, create=False) as fd:
+        for fn in os.listdir(fd):
+            if fn.endswith(".json"):
+                try:
+                    out.append(_read_scan(fd, fn[:-5]))
+                except (OSError, ValueError, RecursionError):
+                    continue
     out.sort(key=lambda s: s.get("started", ""), reverse=True)
     return out
 
 
 def save_scan(scan):
+    if not storage.valid_id(scan.get("id")):
+        raise ValueError("Niepoprawny identyfikator skanu")
     os.makedirs(SCAN_DIR, exist_ok=True)
     with open(os.path.join(SCAN_DIR, scan["id"] + ".json"), "w", encoding="utf-8") as fh:
         json.dump(scan, fh, ensure_ascii=False, indent=1)
 
 
 def delete_scan(sid):
-    p = os.path.join(SCAN_DIR, sid + ".json")
-    if os.path.exists(p):
-        os.remove(p)
-    shutil.rmtree(os.path.join(RAW_DIR, sid), ignore_errors=True)
+    return storage.delete_history(SCAN_DIR, RAW_DIR, sid)
 
 
 def compare_with_previous(scan):

@@ -110,7 +110,7 @@ _install_gtk_translation()
 APP_ID = "pl.netaudit.App"
 REPO_URL = "https://github.com/T-I-PL/netaudit"
 COMPANY_URL = "https://tandi.pl/"
-from netaudit_core import (SCAN_DIR, RAW_DIR,  # noqa: E402
+from netaudit_core import (RAW_DIR,  # noqa: E402
                            nmap_path, nmap_privileged, ipkey, list_scans,
                            delete_scan, load_settings, save_settings, hosts_pl, num,
                            fmt_duration, load_profiles, save_profiles, profile_params, build_host_index,
@@ -1888,8 +1888,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if not sid:
             return
         try:
-            with open(os.path.join(SCAN_DIR, sid + ".json"), encoding="utf-8") as fh:
-                self.show_scan(json.load(fh))
+            self.show_scan(core.load_scan(sid))
         except Exception as e:  # noqa: BLE001
             self.error(f"Nie udało się otworzyć skanu: {e}")
             return

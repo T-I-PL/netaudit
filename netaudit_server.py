@@ -338,8 +338,8 @@ def prune(target_key, keep):
     same = [s for s in core.list_scans() if s.get("target_key") == target_key]
     n = 0
     for s in same[keep:]:
-        core.delete_scan(s["id"])
-        n += 1
+        if core.delete_scan(s["id"]):
+            n += 1
     return n
 
 
