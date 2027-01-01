@@ -7,6 +7,7 @@ NetAudit – scan engine without a user interface (shared by the desktop app and
 Katalog danych: $XDG_DATA_HOME/netaudit (domyślnie ~/.local/share/netaudit); wersja serwerowa ustawia
 XDG_DATA_HOME przed importem, np. na /var/lib.
 """
+import netaudit_net as net
 import concurrent.futures as cf
 import datetime as dt
 import fcntl
@@ -325,6 +326,7 @@ class ScanJob(threading.Thread):
     def __init__(self, params, privileged, on_line, on_progress, on_done, dispatch=_direct):
         super().__init__(daemon=True)
         self._ui = dispatch
+        self.scope = net.ScanScope(params.get("targets", []), params.get("exclude", []))
         self.p, self.priv = params, privileged
         self.on_line, self.on_progress, self.on_done = on_line, on_progress, on_done
         self.proc = None
@@ -378,6 +380,14 @@ class ScanJob(threading.Thread):
             return ["--dns-servers", p["dns_server"]]
         return []
 
+    def _exclusions(self, v6):
+        addresses = self.scope.exclusion_addresses()
+        if addresses is None:
+            raise ValueError("Nie można potwierdzić wszystkich wykluczeń. Skan został zatrzymany.")
+        values = [e for e in self.p["exclude"] if is_name(e) or is_v6(e) == v6]
+        values.extend(sorted(str(ip) for ip in addresses if (ip.version == 6) == v6))
+        return list(dict.fromkeys(values))
+
     def _tcp_cmd(self, xml, v6=False, only_ports=None):
         """only_ports: known open web ports, for another name on an address that was already scanned."""
         p = self.p
@@ -420,7 +430,7 @@ class ScanJob(threading.Thread):
             cmd += ["-O", "--osscan-limit"]
         if p.get("script_timeout"):
             cmd += ["--script-timeout", p["script_timeout"]]
-        excl = [e for e in p["exclude"] if is_v6(e) == v6]
+        excl = self._exclusions(v6)
         if excl:
             cmd += ["--exclude", ",".join(excl)]
         return cmd
@@ -454,7 +464,7 @@ class ScanJob(threading.Thread):
             ucmd += self._dns()
             if self.pn:
                 ucmd.append("-Pn")
-            excl = [e for e in p["exclude"] if not is_v6(e)]
+            excl = self._exclusions(False)
             if excl:
                 ucmd += ["--exclude", ",".join(excl)]
             phases.append(("SNMP i IPMI (UDP)", ucmd + t4, xml))
@@ -464,6 +474,10 @@ class ScanJob(threading.Thread):
         """Other names on an already scanned address: only its web and TLS ports, asked by name."""
         for i, (first, others, v6) in enumerate(self.groups, 1):
             host = next((h for h in hosts.values() if h.get("target_name") == first and is_v6(h["ip"]) == v6), None)
+            if host:
+                others = [name for name in others if not self.scope.excluded(host["ip"], name)]
+                if not others:
+                    continue
             ports = sorted({p for p, _ in fp.endpoints(host)} | set(ext.tls_endpoints(host))) if host else []
             if not ports:
                 self._log("Bez otwartych portów WWW i TLS, więc nie ma czego sprawdzać osobno dla nazw: "
@@ -476,7 +490,7 @@ class ScanJob(threading.Thread):
                             self._tcp_cmd(xml, v6=v6, only_ports=ports) + others)
             try:
                 if rc == 0:
-                    na.parse_nmap_xml(xml, hosts)
+                    na.parse_nmap_xml(xml, hosts, scope=self.scope)
             except (OSError, ET.ParseError):
                 rc = 1
             if rc != 0:
@@ -546,6 +560,9 @@ class ScanJob(threading.Thread):
         mail_only = not p["targets"] and bool(mail_domains(p))
         ctx = p.get("context", "auto")
         try:
+            if self.scope.exclusion_addresses() is None:
+                self._fail("Nie można potwierdzić wszystkich wykluczeń. Skan został zatrzymany.")
+                return
             phases = self.build_phases()
             for i, (label, cmd, _) in enumerate(phases, 1):
                 rc = self._exec(f"Etap {i} z {len(phases)}: {label}", cmd)
@@ -556,7 +573,7 @@ class ScanJob(threading.Thread):
             hosts = {}
             for _, _, xml in phases:
                 if os.path.exists(xml):
-                    na.parse_nmap_xml(xml, hosts)
+                    na.parse_nmap_xml(xml, hosts, scope=self.scope)
             if not hosts and not mail_only:
                 hint = ("Żaden host nie odpowiedział na wykrywanie (ping, porty 80/443). Jeśli wiesz, że host działa – "
                         "zwłaszcza przy skanie z internetu – ustaw w polu „Hosty” opcję „Zawsze skanuj (pomiń ping, -Pn)”.") \
@@ -580,7 +597,8 @@ class ScanJob(threading.Thread):
                     return
 
             self._scan_sites(hosts)
-            views = na.web_views(hosts)
+            views = {k: h for k, h in na.web_views(hosts).items()
+                     if not self.scope.excluded(h["ip"], h.get("target_name"))}
 
             # --- rozpoznawanie produktów (jak atakujący) i widok Shodana
             detections, shodan = {}, {}

@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Security
+
+- Hostname exclusions also apply to IPv6. Excluded host and site records are omitted before analysis and history storage.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

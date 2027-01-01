@@ -281,7 +281,7 @@ def host_label(host):
     return ", ".join(host.get("names") or []) or host.get("hostname") or ""
 
 
-def parse_nmap_xml(path, hosts):
+def parse_nmap_xml(path, hosts, scope=None):
     root = ET.parse(path).getroot()
     for h in root.findall("host"):
         st = h.find("status")
@@ -296,6 +296,10 @@ def parse_nmap_xml(path, hosts):
         if not ip:
             continue
         user = next((hn.get("name", "") for hn in h.findall("hostnames/hostname") if hn.get("type") == "user"), "")
+        # Sprawdź każdy rekord przed połączeniem portów i nazw na wspólnym adresie.
+        if scope is not None and (scope.excluded(ip, user) or any(
+                hn.get("name", "").lower().rstrip(".") in scope.names for hn in h.findall("hostnames/hostname"))):
+            continue
         host = hosts.setdefault(ip, {"ip": ip, "mac": None, "vendor": None, "hostname": "",
                                      "os": [], "ports": [], "hostscripts": {}})
         # the same address scanned earlier without a name: results obtained with a name are more precise
