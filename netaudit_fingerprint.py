@@ -213,7 +213,7 @@ def fetch(url, timeout=6, limit=512 * 1024):
         body = raw.decode(charset, errors="replace")
     except LookupError:
         body = raw.decode("utf-8", errors="replace")
-    t = re.search(r"<title[^>]*>(.*?)</title>", body, re.S | re.I)
+    t = re.search(r"<title\b[^<>]*>([^<]{0,4096})</title>", body, I)
     return {"status": status, "headers": {k.lower(): v for k, v in headers.items()}, "body": body,
             "title": re.sub(r"\s+", " ", t.group(1)).strip() if t else "", "url": final}
 
