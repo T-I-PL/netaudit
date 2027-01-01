@@ -304,3 +304,12 @@ def test_cli_in_english_has_no_polish(cli, capsys, tmp_path):
             assert not POLISH.search(str(e.value)), e.value
     finally:
         i18n.set_lang("pl")
+
+
+def test_cli_rejects_zone_over_limit_before_discovery(cli, tmp_path, monkeypatch):
+    monkeypatch.setattr(sd, "MAX_NAMES", 1)
+    monkeypatch.setattr(sd, "discover", lambda *a, **k: pytest.fail("unexpected discovery"))
+    path = tmp_path / "test.zone"
+    path.write_text("$TTL 3600\none IN A 192.0.2.1\ntwo IN A 192.0.2.2\n")
+    with pytest.raises(SystemExit):
+        cli("subdomains", D, "--import", str(path))

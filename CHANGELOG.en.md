@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- DNS zone import stops above 2,000 record changes and rejects $GENERATE and $INCLUDE. Plain lists accept up to 2,000 distinct names.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

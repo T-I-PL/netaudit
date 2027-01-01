@@ -18,6 +18,7 @@ User-facing texts are Polish (they are the translation keys, see netaudit_i18n);
 import concurrent.futures as cf
 import datetime as dt
 import ipaddress
+import io
 import json
 import os
 import re
@@ -32,6 +33,7 @@ try:
     import dns.exception
     import dns.rdatatype
     import dns.resolver
+    import dns.transaction
     import dns.zone
 except ImportError:                         # md.HAVE_DNS is False then and the callers report it
     pass
@@ -106,22 +108,60 @@ def in_domain(name, domain):
 ZONE_RX = re.compile(r"^\s*\$(ORIGIN|TTL)\b|\sIN\s+(SOA|NS|A|AAAA|CNAME|MX)\s", re.I | re.M)
 
 
+def _plain_names(text, domain):
+    for line in io.StringIO(text):
+        if not line.strip():
+            continue
+        for token in re.finditer(r"[^\s,;]+", line.partition("#")[0]):
+            item = token.group()
+            yield item if "." in item else f"{item}.{domain}"
+
+
+def _read_zone(text, domain):
+    class ImportZone(dns.zone.Zone):
+        def writer(self, replacement=False):
+            txn = super().writer(replacement)
+            if hasattr(dns.transaction, "TransactionLimiter"):
+                # The native limiter raises when the counter reaches its limit.
+                dns.transaction.TransactionLimiter(MAX_NAMES + 1)(txn)
+            else:
+                # Older distribution packages expose only the transaction hooks.
+                changes = 0
+
+                def check(txn, name, rdataset):
+                    nonlocal changes
+                    changes += 1
+                    if changes > MAX_NAMES:
+                        raise dns.exception.DNSException(f"limit: {MAX_NAMES}")
+
+                txn.check_put_rdataset(check)
+            return txn
+
+    return dns.zone.from_text(text, origin=domain + ".", relativize=False, check_origin=False,
+                              zone_factory=ImportZone, allow_include=False, allow_directives=("$ORIGIN", "$TTL"))
+
+
 def parse_import(text, domain):
     """Names from a user's file: a BIND zone file or a plain list (full names or first labels)."""
+    if re.search(r"^[ \t]*\$(GENERATE|INCLUDE)\b", text, re.I | re.M):
+        raise ValueError("Import stref DNS nie obsługuje dyrektyw $GENERATE i $INCLUDE.")
     if ZONE_RX.search(text):
         try:
-            zone = dns.zone.from_text(text, origin=domain + ".", relativize=False, check_origin=False)
+            zone = _read_zone(text, domain)
         except (dns.exception.DNSException, ValueError, KeyError) as e:
             raise ValueError(f"Nie udało się odczytać pliku strefy: {NT(str(e))}") from e
         hosts = (dns.rdatatype.A, dns.rdatatype.AAAA, dns.rdatatype.CNAME)
         found = [name.to_text() for name, node in zone.nodes.items() if any(rds.rdtype in hosts for rds in node)]
     else:
-        found = []
-        for line in text.splitlines():
-            for item in re.split(r"[\s,;]+", re.sub(r"#.*", "", line)):
-                if item:
-                    found.append(item if "." in item else f"{item}.{domain}")
-    return sorted({n for n in (in_domain(x, domain) for x in found) if n})
+        found = _plain_names(text, domain)
+    names = set()
+    for item in found:
+        name = in_domain(item, domain)
+        if name:
+            names.add(name)
+            if len(names) > MAX_NAMES:
+                raise ValueError(f"Przekroczono limit importowanych nazw: {MAX_NAMES}")
+    return sorted(names)
 
 
 def names_from_axfr(domain, res, log, axfr=md.axfr_test):

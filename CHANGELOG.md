@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Naprawiono
+
+- Import stref DNS przerywa przetwarzanie po przekroczeniu 2000 operacji, wyklucza dyrektywy $GENERATE i $INCLUDE oraz ogranicza listy do 2000 różnych nazw.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**
