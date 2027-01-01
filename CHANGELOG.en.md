@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Security
+
+- Database updates bound the size of downloaded and expanded NVD, KEV, EPSS and end-of-life feeds. Failed updates preserve the previous database.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**

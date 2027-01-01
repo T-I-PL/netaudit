@@ -8,6 +8,10 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 
 ## [Unreleased]
 
+### Bezpieczeństwo
+
+- Aktualizacja bazy ogranicza rozmiar danych NVD, KEV, EPSS i końca wsparcia na kolejnych etapach odczytu. Nieudana aktualizacja zachowuje poprzednią bazę.
+
 ## [0.27.1] - 2026-12-24
 
 **Czytelniejsza nazwa opcji o nowych subdomenach.**
