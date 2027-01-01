@@ -16,6 +16,7 @@ server/port as arguments, so the tests run against local fakes and never touch t
 
 User-facing texts are Polish (they are the translation keys, see netaudit_i18n); EN lives in lang_en.json.
 """
+import netaudit_net as net
 import base64
 import random
 import re
@@ -542,7 +543,8 @@ def _a_of(res, host, log):
 
 
 def check_domain(domain, res, relay=False, extra_selectors=(), exposed=lambda ip: True, log=print,
-                 smtp_test=smtp_relay_test, axfr=axfr_test, res_test=resolver_test, tested=None):
+                 smtp_test=None, axfr=axfr_test, res_test=resolver_test, tested=None,
+                 scope=net.DEFAULT_SCOPE, cancelled=lambda: False):
     """All findings for one domain. `tested` collects IPs already tested for relay/AXFR/resolver (shared between
     domains, so one MX or NS serving many domains is talked to only once per check)."""
     tested = tested if tested is not None else {}
@@ -602,12 +604,17 @@ def check_domain(domain, res, relay=False, extra_selectors=(), exposed=lambda ip
     if relay:
         for host in mx_hosts[:5]:
             for ip in _a_of(res, host, log)[:2]:
+                if cancelled():
+                    return out
+                if not scope.allows_dns(ip, host):
+                    log(f"Pominięto adres spoza zakresu skanu: {host} ({ip})")
+                    continue
                 key = ("relay", ip)
                 if key in tested:
                     continue
                 tested[key] = True
                 log(f"  [poczta/DNS] test open relay: {host} ({ip}):25")
-                r = smtp_test(ip, domain)
+                r = smtp_test(ip, domain) if smtp_test else smtp_relay_test(ip, domain)
                 log(f"  [poczta/DNS]   open relay {ip}: {r['status']}")
                 if r["status"] != "open":
                     continue
@@ -631,6 +638,11 @@ def check_domain(domain, res, relay=False, extra_selectors=(), exposed=lambda ip
     log(f"  [poczta/DNS] {domain}: NS " + (", ".join(ns) or "–"))
     for host in ns[:6]:
         for ip in _a_of(res, host, log)[:2]:
+            if cancelled():
+                return out
+            if not scope.allows_dns(ip, host):
+                log(f"Pominięto adres spoza zakresu skanu: {host} ({ip})")
+                continue
             if ("axfr", ip, domain) not in tested:
                 tested[("axfr", ip, domain)] = True
                 r = axfr(ip, domain)
@@ -643,15 +655,16 @@ def check_domain(domain, res, relay=False, extra_selectors=(), exposed=lambda ip
                                   "hostów, także tych nieprzeznaczonych do publikacji.",
                                   [_ev(f"AXFR {domain} @{ip}", sample)], [f"dig AXFR {domain} @{ip}"],
                                   hostname=host, port="53/tcp"))
-            out += resolver_findings(ip, host, exposed, res_test, tested, log)
+            if not cancelled():
+                out += resolver_findings(ip, host, exposed, res_test, tested, log, scope)
     return out
 
 
-def resolver_findings(ip, host, exposed, res_test=resolver_test, tested=None, log=print):
+def resolver_findings(ip, host, exposed, res_test=resolver_test, tested=None, log=print, scope=net.DEFAULT_SCOPE):
     """Open resolver check for one DNS server. Only reported for addresses exposed to the internet –
     a resolver inside the LAN is normal."""
     tested = tested if tested is not None else {}
-    if ("resolver", ip) in tested or not exposed(ip):
+    if ("resolver", ip) in tested or not scope.allows_dns(ip, host) or not exposed(ip):
         return []
     tested[("resolver", ip)] = True
     r = res_test(ip)
@@ -667,7 +680,7 @@ def resolver_findings(ip, host, exposed, res_test=resolver_test, tested=None, lo
 
 
 def check_domains(domains, resolver=None, relay=False, extra_selectors=(), exposed=lambda ip: True,
-                  cancelled=lambda: False, log=print, dns_hosts=(), servers=None, **tests):
+                  cancelled=lambda: False, log=print, dns_hosts=(), servers=None, scope=net.DEFAULT_SCOPE, **tests):
     """Entry point used by the scan job. dns_hosts: [(ip, hostname)] of scanned hosts with port 53 open;
     servers: DNS servers to ask (None = system)."""
     if resolver is None and not HAVE_DNS:
@@ -682,9 +695,10 @@ def check_domains(domains, resolver=None, relay=False, extra_selectors=(), expos
     for d in domains:
         if cancelled():
             break
-        out += check_domain(d, res, relay, extra_selectors, exposed, log, tested=tested, **tests)
+        out += check_domain(d, res, relay, extra_selectors, exposed, log, tested=tested, scope=scope,
+                            cancelled=cancelled, **tests)
     for ip, host in dns_hosts:
         if cancelled():
             break
-        out += resolver_findings(ip, host, exposed, tests.get("res_test", resolver_test), tested, log)
+        out += resolver_findings(ip, host, exposed, tests.get("res_test", resolver_test), tested, log, scope)
     return out

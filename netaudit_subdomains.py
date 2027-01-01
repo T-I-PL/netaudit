@@ -15,6 +15,7 @@ a CNAME to a known hosting service, everything else is "check" and waits for the
 
 User-facing texts are Polish (they are the translation keys, see netaudit_i18n); EN lives in lang_en.json.
 """
+import netaudit_net as net
 import concurrent.futures as cf
 import datetime as dt
 import ipaddress
@@ -124,24 +125,30 @@ def parse_import(text, domain):
     return sorted({n for n in (in_domain(x, domain) for x in found) if n})
 
 
-def names_from_axfr(domain, res, log, axfr=md.axfr_test):
+def names_from_axfr(domain, res, log, axfr=md.axfr_test, scope=net.DEFAULT_SCOPE):
     try:
         servers = res.ns(domain)
     except md.DNSError as e:
         log(f"Transfer strefy: błąd DNS ({NT(str(e))})")
         return []
+    skipped = False
     for host in servers[:6]:
         try:
             ips = res.a(host)
         except md.DNSError:
             continue
         for ip in ips[:2]:
+            if not scope.allows_dns(ip, host):
+                skipped = True
+                log(f"Pominięto adres spoza zakresu skanu: {NT(host)} ({NT(ip)})")
+                continue
             r = axfr(ip, domain)
             if r["status"] == "allowed":
                 log(f"Transfer strefy: serwer {NT(host)} oddał całą strefę. To błąd konfiguracji, "
                     "szczegóły pokaże moduł „Poczta i DNS domeny”.")
                 return r["names"]
-    log("Transfer strefy: serwery nazw go nie udostępniają (tak powinno być).")
+    if not skipped:
+        log("Transfer strefy: serwery nazw go nie udostępniają (tak powinno być).")
     return []
 
 
@@ -282,7 +289,7 @@ def sort_rows(rows):
 # ---------------------------------------------------------------------------
 def discover(domain, own=(), sources=("dict", "axfr", "scans"), imported=(), raw_dir="", scans=(), servers=None,
              log=lambda m: None, progress=lambda frac: None, cancelled=lambda: False, res=None, resolve=lookup,
-             ct=names_from_ct, axfr=md.axfr_test):
+             ct=names_from_ct, axfr=md.axfr_test, scope=net.DEFAULT_SCOPE):
     """Search one domain. Returns {"domain", "date", "sources", "rows": [...], "warnings": [...]}; a row has
     name, addrs, cnames, status, note, sources. Raises ValueError when DNS does not confirm the domain."""
     warnings = []
@@ -326,7 +333,7 @@ def discover(domain, own=(), sources=("dict", "axfr", "scans"), imported=(), raw
             warn(f"Rekordy {kind}: błąd DNS ({NT(str(e))})")
     check()
     if "axfr" in sources:
-        add(names_from_axfr(domain, res, log, axfr), "axfr")
+        add(names_from_axfr(domain, res, log, axfr, scope), "axfr")
         check()
     if "scans" in sources:
         log(f"Poprzednie skany: {add(names_from_scans(raw_dir, scans), 'scans')}")

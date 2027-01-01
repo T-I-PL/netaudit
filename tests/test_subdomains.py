@@ -212,7 +212,7 @@ def test_unknown_domain_is_an_error(resolver):
 
 
 def test_zone_transfer_names(resolver):
-    res = search(resolver, axfr=lambda ip, zone: {"status": "allowed", "count": 9, "rcode": "NOERROR",
+    res = search(resolver, scope=md.net.ScanScope(["127.0.0.1"]), axfr=lambda ip, zone: {"status": "allowed", "count": 9, "rcode": "NOERROR",
                                                 "names": ["example.com", "dev.example.com", "_dmarc.example.com"]})
     assert by_name(res)["dev.example.com"]["sources"] == ["dict", "axfr"]
 
