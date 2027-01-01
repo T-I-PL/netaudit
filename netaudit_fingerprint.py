@@ -41,7 +41,7 @@ RULES = [
          probe=("/cgi-bin/authLogin.cgi", r"<version><!\[CDATA\[([\d.]+)\]\]></version>")),
     dict(id="mikrotik", name="MikroTik RouterOS", vendor="mikrotik", products=["routeros"], part="o",
          kind="mgmt", eol="mikrotik",
-         match=[("body", r"RouterOS router configuration page|/webfig/|RouterOS v\d|mikrotik\.com/.*routeros"),
+         match=[("body", r"RouterOS router configuration page|/webfig/|RouterOS v\d|mikrotik\.com/.{0,256}routeros"),
                 ("title", r"RouterOS|MikroTik")],
          version=[("body", r"RouterOS v?(\d+\.\d+(?:\.\d+)?)")]),
     dict(id="fortinet", name="Fortinet FortiGate (FortiOS)", vendor="fortinet", products=["fortios"], part="o",
@@ -235,8 +235,9 @@ def _field(resp, field):
 def _match(rule, resp):
     for field, rx in rule["match"]:
         v = _field(resp, field)
-        if v and re.search(rx, v, I):
-            shown = v if field.startswith("hdr:") or field in ("server", "title") else re.search(rx, v, I).group(0)
+        match = re.search(rx, v, I) if v else None
+        if match:
+            shown = v if field.startswith("hdr:") or field in ("server", "title") else match.group(0)
             return f"{field.replace('hdr:', 'nagłówek ')}: {shown.strip()[:50]}"
     return None
 

@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Fixed
+
+- The RouterOS link check only examines a short span of text even when the same prefix occurs repeatedly.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**
