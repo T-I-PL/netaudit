@@ -17,9 +17,10 @@ import ipaddress
 import json
 import re
 import ssl
+import string
 import threading
 import urllib.error
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 import urllib.request
 
 from netaudit_cvedb import cve_rows
@@ -192,6 +193,7 @@ def _ctx():
 
 
 REDIRECTS = (301, 302, 303, 307, 308)
+MAX_REDIRECTS = 5        # po tylu przejściach oddajemy ostatnie przekierowanie, żeby dalsze testy strony się odbyły
 
 
 def _origin(url):
@@ -224,13 +226,21 @@ def _local_url(base, ref):
 
 
 def _host_name(name):
-    """Nazwa lub adres IP w jednej postaci, albo None, gdy to nie jest poprawna nazwa hosta."""
+    """Nazwa lub adres IP w jednej postaci, albo None, gdy to nie jest poprawna nazwa hosta.
+    Nazwa trafia do podpowiedzi „dodaj do celów”, więc nie może udawać zakresu adresów (np. 10.0.0.1-254)."""
     name = (name or "").lower().rstrip(".")
     try:
         return str(ipaddress.ip_address(name))
     except ValueError:
         ok = len(name) <= 253 and all(re.fullmatch(r"[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?", p) for p in name.split("."))
+        last = name.rsplit(".", 1)[-1]
+        ok = ok and re.search(r"[a-z]", last) and not re.fullmatch(r"0x[0-9a-f]*", last)
         return name if ok else None
+
+
+def _location(headers):
+    """Pierwszy nagłówek Location; znaki spoza ASCII i spacje zakodowane tak, jak robi to przeglądarka."""
+    return quote((headers.get("Location") or "").strip(" \t"), safe=string.punctuation, encoding="iso-8859-1", errors="replace")
 
 
 def redirect_target(resp):
@@ -271,14 +281,14 @@ def fetch(url, timeout=6, limit=512 * 1024):
     if not _origin(url):
         return None
     try:
-        for _ in range(6):
+        for left in range(MAX_REDIRECTS, -1, -1):
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
             r = _OPENER.open(req, timeout=timeout)
             try:
                 status, headers, final = r.status, r.headers, r.geturl()
                 if status in REDIRECTS:
-                    target = _local_url(url, headers.get("Location"))
-                    if target:
+                    target = _local_url(url, _location(headers))
+                    if target and left:
                         url = target
                         continue
                     raw = b""
@@ -287,8 +297,6 @@ def fetch(url, timeout=6, limit=512 * 1024):
                 break
             finally:
                 r.close()
-        else:
-            return None
     except Exception:  # noqa: BLE001
         return None
     charset = "utf-8"
@@ -300,7 +308,10 @@ def fetch(url, timeout=6, limit=512 * 1024):
     except LookupError:
         body = raw.decode("utf-8", errors="replace")
     t = re.search(r"<title[^>]*>(.*?)</title>", body, re.S | re.I)
-    return {"status": status, "headers": {k.lower(): v for k, v in headers.items()}, "body": body,
+    fields = {k.lower(): v for k, v in headers.items()}
+    if "location" in fields:
+        fields["location"] = _location(headers)
+    return {"status": status, "headers": fields, "body": body,
             "title": re.sub(r"\s+", " ", t.group(1)).strip() if t else "", "url": final}
 
 
@@ -421,9 +432,11 @@ def fingerprint_url(url, diag=None, redirects=None):
         found = [f for f in found if f["rule"] not in ("tomcat", "moodle", "nextcloud", "owncloud")] or found
     if diag is not None:
         srv = resp["headers"].get("server", "")
+        seen = resp["url"].split("?")[0]             # parametry mogą zawierać tokeny
         diag.append(f"{url}: HTTP {resp['status']}"
                     + (f", przekierowanie na {_origin_text(outside)}" if outside
-                       else f", przekierowanie na {resp['url']}" if resp["url"].rstrip("/") != url.rstrip("/") else "")
+                       else ", przekierowanie pominięte (pętla albo nieprawidłowy adres)" if resp["status"] in REDIRECTS
+                       else f", przekierowanie na {seen}" if seen.rstrip("/") != url.rstrip("/") else "")
                     + (f", tytuł „{resp['title'][:50]}”" if resp["title"] else ", bez tytułu")
                     + (f", serwer „{srv[:40]}”" if srv else "")
                     + (" → rozpoznano: " + ", ".join(RULES_BY_ID[f["rule"]]["name"] for f in found)
@@ -556,6 +569,19 @@ def redirect_findings(hosts, redirects, targets=()):
     hosts i redirects jak w fingerprint_hosts; targets – cele wpisane przez użytkownika."""
     known = {_host_name(n) for h in hosts.values() for n in (h["ip"], h.get("target_name"))}
     known |= {_host_name(t) for t in targets}
+    nets = []
+    for t in targets:
+        try:
+            nets.append(ipaddress.ip_network(t, strict=False))
+        except ValueError:
+            pass
+
+    def in_scope(name):
+        try:
+            return name in known or any(ipaddress.ip_address(name) in net for net in nets)
+        except ValueError:
+            return False
+
     scanned = {(_host_name(n), p["port"]) for h in hosts.values() for n in (h["ip"], h.get("target_name"))
                for p in h["ports"] if p["proto"] == "tcp"}
     out = []
@@ -567,7 +593,7 @@ def redirect_findings(hosts, redirects, targets=()):
         for target, pids in sorted(ports.items()):
             pids = sorted(pids, key=lambda p: int(p.split("/")[0]))
             _, name, port = target
-            if name in known:
+            if in_scope(name):
                 todo = f"W wynikach skanu nie ma tam otwartego portu {port}. Jeśli to Twoja strona, dodaj ten port do sprawdzanych."
             else:
                 todo = f"Tego adresu nie ma w celach skanu. Jeśli to Twoja strona, dodaj do celów: {name}"

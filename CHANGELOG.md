@@ -11,11 +11,15 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 ### Bezpieczeństwo
 
 - Skaner pobiera tylko skrypty z tego samego adresu co badana strona: z tym samym protokołem, hostem i portem. Pliki lokalne, inne hosty i błędne odnośniki pomija.
-- Skaner podąża za przekierowaniami tylko w obrębie tego samego protokołu, hosta i portu, najwyżej pięć razy. Aby sprawdzić stronę pod innym adresem, dodaj ten adres do celów.
+- Wbudowane testy stron podążają za przekierowaniami tylko w obrębie tego samego protokołu, hosta i portu, najwyżej pięć razy. Aby sprawdzić stronę pod innym adresem, dodaj ten adres do celów.
 
 ### Dodano
 
 - Raport i dziennik skanu pokazują, że strona przekierowuje na adres, którego skan nie objął. Jeśli to Twoja strona, program podpowiada, co dodać do celów lub portów.
+
+### Naprawiono
+
+- Angielska wersja nie tłumaczy już polskich słów w nazwach hostów, na przykład `nowe.example.com`.
 
 ## [0.27.1] - 2026-12-24
 
