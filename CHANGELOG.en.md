@@ -21,6 +21,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 ### Fixed
 
 - The English version no longer translates Polish words inside host names, such as `nowe.example.com`.
+- The scanner also checks page scripts whose address contains spaces, non-ASCII characters or `&amp;`, and scripts on minified pages with no space between attributes.
 
 ## [0.27.1] - 2026-12-24
 
