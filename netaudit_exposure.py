@@ -318,7 +318,7 @@ def scan_client_code(base, main_body, max_js=MAX_JS, mask=True):
                    "ten uznaj za ujawniony i wymień.")
         findings.append({"sev": sev, "title": title,
                          "detail": f"Znaleziono w: {', '.join(locs)}. {why}", "evidence": ev,
-                         "verify": [f"curl -sk {shlex.quote(base + locs[0])} | grep -nE "
+                         "verify": [f"curl -gsk {shlex.quote(base + locs[0])} | grep -nE "
                                     "'api[_-]?key|token|secret|[?&]key='"]})
     if endpoints:
         lst = "; ".join(f"{ep} (action={', '.join(sorted(acts)[:6])})" for ep, acts in sorted(endpoints.items())[:10])
@@ -653,7 +653,7 @@ def check(base_url, products=(), public=False, diag=None, mask=True):
             urls = [base + p_ for p_ in dict.fromkeys(paths) if len(p_) > 1][:3] or [base + "/"]
         out.append({"sev": sev, "title": title, "detail": detail + f" [sprawdzono pod: {base}]",
                     "evidence": evs[:6],
-                    "verify": [f"curl -sk -D- -o- {shlex.quote(u)} | head -30" for u in urls]})
+                    "verify": [f"curl -gsk -D- -o- {shlex.quote(u)} | head -30" for u in urls]})
 
     main, base = None, None
     for u in (base_url if isinstance(base_url, list) else [base_url]):

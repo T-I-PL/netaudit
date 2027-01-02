@@ -27,3 +27,13 @@ def test_script_url_round_trips_as_one_argument(monkeypatch):
     findings, _, _ = exposure.scan_client_code(base, "")
     command, = [c for f in findings for c in f["verify"]]
     assert shlex.split(command)[2:4] == [url, "|"]
+
+
+def test_commands_do_not_expand_brackets_in_the_url(monkeypatch):
+    """curl would turn [1-9999] or {a,b} in a file name into many requests; -g switches that off."""
+    page = {"body": "<title>Index of /</title>", "status": 200, "ctype": "text/html", "data": b""}
+    monkeypatch.setattr(exposure, "fetch", lambda *_: page)
+    monkeypatch.setattr(exposure, "walk_listing", lambda *_: (["/a[1-9999].sql"], [], False))
+    monkeypatch.setattr(exposure, "raw", lambda *_, **kw: None)
+    commands = [c for f in exposure.check("https://example.com") for c in f["verify"]]
+    assert commands and all(shlex.split(c)[:2] == ["curl", "-gsk"] for c in commands)
