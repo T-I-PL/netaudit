@@ -175,3 +175,8 @@ def test_redirect_is_logged_and_not_followed(monkeypatch):
     assert redirects == {"127.0.0.1": [(f"{srv.server_port}/tcp", ("https", "shop.example.com", 443))]}
     assert any("przekierowanie na https://shop.example.com," in line for line in log)
     assert "secret" not in "".join(log)
+
+
+def test_last_byte_of_a_non_ascii_address_is_kept():
+    raw = " /kawą\t".encode().decode("iso-8859-1")          # headers arrive decoded as ISO-8859-1
+    assert fp._location({"Location": raw}) == "/kaw%C4%85"

@@ -240,7 +240,7 @@ def _host_name(name):
 
 def _location(headers):
     """Pierwszy nagłówek Location; znaki spoza ASCII i spacje zakodowane tak, jak robi to przeglądarka."""
-    return quote((headers.get("Location") or "").strip(), safe=string.punctuation, encoding="iso-8859-1", errors="replace")
+    return quote((headers.get("Location") or "").strip(" \t"), safe=string.punctuation, encoding="iso-8859-1", errors="replace")
 
 
 def redirect_target(resp):
