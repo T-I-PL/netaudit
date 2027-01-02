@@ -583,12 +583,13 @@ class ScanJob(threading.Thread):
             views = na.web_views(hosts)
 
             # --- rozpoznawanie produktów (jak atakujący) i widok Shodana
-            detections, shodan = {}, {}
+            detections, shodan, redirects = {}, {}, {}
             if p.get("fingerprint", True):
                 self._ui(self.on_progress, "Rozpoznawanie produktów na stronach WWW…", None)
                 self._log("Rozpoznawanie produktów (strony WWW i nierozpoznane porty):")
                 t0 = time.time()
-                detections = fp.fingerprint_hosts(views, None, lambda: self.cancelled, log=self._log)
+                detections = fp.fingerprint_hosts(views, None, lambda: self.cancelled, log=self._log,
+                                                  redirects=redirects)
                 if self.cancelled:
                     raise JobCancelled()
                 n = sum(1 for v in detections.values() for d in v)
@@ -684,6 +685,7 @@ class ScanJob(threading.Thread):
             finally:
                 if db:
                     db.close()
+            findings += fp.redirect_findings(views, redirects, p["targets"])
             findings += extra + exposure + mailf + domainf
             sites = {(h["ip"], h["target_name"]) for h in views.values() if h.get("site_of")}
             for f in findings:

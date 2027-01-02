@@ -13,6 +13,7 @@ Na każdą stronę WWW wysyłane są 1–3 zapytania (strona główna + ewentual
 Opcjonalnie: dane Shodan InternetDB dla adresów publicznych – to, co widzą masowe skanery.
 """
 import concurrent.futures as cf
+import ipaddress
 import json
 import re
 import ssl
@@ -190,6 +191,9 @@ def _ctx():
     return c
 
 
+REDIRECTS = (301, 302, 303, 307, 308)
+
+
 def _origin(url):
     """Jeden punkt HTTP(S), bez danych logowania i niejednoznacznych postaci adresu."""
     if not url or len(url) > 8192 or "\\" in url or any(ord(c) <= 32 or ord(c) == 127 for c in url):
@@ -219,6 +223,38 @@ def _local_url(base, ref):
         return None
 
 
+def _host_name(name):
+    """Nazwa lub adres IP w jednej postaci, albo None, gdy to nie jest poprawna nazwa hosta."""
+    name = (name or "").lower().rstrip(".")
+    try:
+        return str(ipaddress.ip_address(name))
+    except ValueError:
+        ok = len(name) <= 253 and all(re.fullmatch(r"[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?", p) for p in name.split("."))
+        return name if ok else None
+
+
+def redirect_target(resp):
+    """Adres spoza strony, na który kieruje odpowiedź: (protokół, host, port) albo None.
+    Nagłówek Location pochodzi od badanego serwera, więc ścieżka, parametry i dane logowania są pomijane."""
+    ref = resp["headers"].get("location")
+    if resp["status"] not in REDIRECTS or not ref:
+        return None
+    try:
+        target = _origin(urljoin(resp["url"], ref))
+    except ValueError:
+        return None
+    if not target or target == _origin(resp["url"]):
+        return None
+    host = _host_name(target[1])
+    return (target[0], host, target[2]) if host else None
+
+
+def _origin_text(target):
+    scheme, host, port = target
+    default = port == (443 if scheme == "https" else 80)
+    return f"{scheme}://" + (f"[{host}]" if ":" in host else host) + ("" if default else f":{port}")
+
+
 class _Response(urllib.request.HTTPErrorProcessor):
     # Obsługujemy statusy i przekierowania sami. Domyślna obsługa przekierowania
     # w urllib odczytuje całe ciało odpowiedzi przed pobraniem nowego adresu.
@@ -240,7 +276,7 @@ def fetch(url, timeout=6, limit=512 * 1024):
             r = _OPENER.open(req, timeout=timeout)
             try:
                 status, headers, final = r.status, r.headers, r.geturl()
-                if status in (301, 302, 303, 307, 308):
+                if status in REDIRECTS:
                     target = _local_url(url, headers.get("Location"))
                     if target:
                         url = target
@@ -343,9 +379,10 @@ def endpoints(host):
     return out
 
 
-def fingerprint_url(url, diag=None):
+def fingerprint_url(url, diag=None, redirects=None):
     """Zwraca listę wykryć dla jednego adresu WWW (url może być listą alternatyw).
-    diag – opcjonalna lista, do której trafia opis tego, co zobaczył skaner."""
+    diag – opcjonalna lista, do której trafia opis tego, co zobaczył skaner.
+    redirects – opcjonalna lista, do której trafia obcy adres, na który kieruje strona (redirect_target)."""
     urls = url if isinstance(url, list) else [url]
     resp = None
     for u in urls:
@@ -357,6 +394,9 @@ def fingerprint_url(url, diag=None):
         if diag is not None:
             diag.append(f"{' / '.join(urls)}: brak odpowiedzi HTTP/HTTPS")
         return []
+    outside = redirect_target(resp)
+    if outside and redirects is not None:
+        redirects.append(outside)
     found = []
     for rule in RULES:
         r = resp
@@ -382,7 +422,8 @@ def fingerprint_url(url, diag=None):
     if diag is not None:
         srv = resp["headers"].get("server", "")
         diag.append(f"{url}: HTTP {resp['status']}"
-                    + (f", przekierowanie na {resp['url']}" if resp["url"].rstrip("/") != url.rstrip("/") else "")
+                    + (f", przekierowanie na {_origin_text(outside)}" if outside
+                       else f", przekierowanie na {resp['url']}" if resp["url"].rstrip("/") != url.rstrip("/") else "")
                     + (f", tytuł „{resp['title'][:50]}”" if resp["title"] else ", bez tytułu")
                     + (f", serwer „{srv[:40]}”" if srv else "")
                     + (" → rozpoznano: " + ", ".join(RULES_BY_ID[f["rule"]]["name"] for f in found)
@@ -416,8 +457,9 @@ def from_nmap(host):
 PER_ADDRESS = 2          # sites tested at once on one address (many names may share one reverse proxy)
 
 
-def fingerprint_hosts(hosts, endpoints_fn=None, cancelled=lambda: False, workers=12, log=None):
-    """hosts: słownik z parse_nmap_xml albo web_views. Zwraca {klucz: [wykrycia]}."""
+def fingerprint_hosts(hosts, endpoints_fn=None, cancelled=lambda: False, workers=12, log=None, redirects=None):
+    """hosts: słownik z parse_nmap_xml albo web_views. Zwraca {klucz: [wykrycia]}.
+    redirects – opcjonalny słownik, do którego trafia {klucz: [(port, obcy adres)]} (patrz redirect_findings)."""
     jobs = []
     for key, h in hosts.items():
         for port, url in (endpoints_fn or endpoints)(h):
@@ -425,9 +467,13 @@ def fingerprint_hosts(hosts, endpoints_fn=None, cancelled=lambda: False, workers
     res = {key: [] if h.get("site_of") else from_nmap(h) for key, h in hosts.items()}
     limit = {h["ip"]: threading.Semaphore(PER_ADDRESS) for h in hosts.values()}
 
-    def visit(key, url, diag):
+    def visit(key, pid, url, diag):
+        outside = []
         with limit[hosts[key]["ip"]]:
-            return fingerprint_url(url, diag)
+            found = fingerprint_url(url, diag, outside)
+        if redirects is not None and outside:
+            redirects.setdefault(key, []).extend((pid, target) for target in outside)
+        return found
 
     if not jobs:
         return res
@@ -436,7 +482,7 @@ def fingerprint_hosts(hosts, endpoints_fn=None, cancelled=lambda: False, workers
         futs = {}
         for ip, pid, url in jobs:
             diags[(ip, pid)] = []
-            futs[ex.submit(visit, ip, url, diags[(ip, pid)])] = (ip, pid)
+            futs[ex.submit(visit, ip, pid, url, diags[(ip, pid)])] = (ip, pid)
         for fut in cf.as_completed(futs):
             if cancelled():
                 ex.shutdown(wait=False, cancel_futures=True)
@@ -503,6 +549,33 @@ def _eol(rule, version, cvedb):
         latest = f"; najnowsza wersja tej gałęzi: {st['latest']}" if st.get("latest") else ""
         return {"text": f"gałąź {st['cycle']}{when}{latest}"}
     return None
+
+
+def redirect_findings(hosts, redirects, targets=()):
+    """Informacje o stronach, które kierują poza zakres skanu (skaner nie podąża pod obce adresy).
+    hosts i redirects jak w fingerprint_hosts; targets – cele wpisane przez użytkownika."""
+    known = {_host_name(n) for h in hosts.values() for n in (h["ip"], h.get("target_name"))}
+    known |= {_host_name(t) for t in targets}
+    scanned = {(_host_name(n), p["port"]) for h in hosts.values() for n in (h["ip"], h.get("target_name"))
+               for p in h["ports"] if p["proto"] == "tcp"}
+    out = []
+    for key, found in redirects.items():
+        ports = {}
+        for pid, target in found:
+            if target[1:] not in scanned:
+                ports.setdefault(target, set()).add(pid)
+        for target, pids in sorted(ports.items()):
+            pids = sorted(pids, key=lambda p: int(p.split("/")[0]))
+            _, name, port = target
+            if name in known:
+                todo = f"W wynikach skanu nie ma tam otwartego portu {port}. Jeśli to Twoja strona, dodaj ten port do sprawdzanych."
+            else:
+                todo = f"Tego adresu nie ma w celach skanu. Jeśli to Twoja strona, dodaj do celów: {name}"
+            out.append({"ip": hosts[key]["ip"], "hostname": hosts[key]["hostname"], "port": pids[0], "sev": "INFO",
+                        "title": "Strona przekierowuje na inny adres",
+                        "detail": f"{_origin_text(target)} – porty {', '.join(pids)}. "
+                                  f"Skaner nie sprawdził strony docelowej. {todo}"})
+    return out
 
 
 def findings_for(host, detections, cvedb, min_cvss, public, add_cve_fn):
