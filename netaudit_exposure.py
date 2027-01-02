@@ -15,7 +15,7 @@ Każde znalezisko jest potwierdzane treścią odpowiedzi, a nie samym kodem 200 
 import re
 import threading
 import uuid
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
 import urllib.error
 import urllib.request
@@ -188,26 +188,70 @@ def _mask_secret(v):
     return (v[:4] + "…" + "•" * 6) if len(v) >= 8 else "•" * 6
 
 
-def _script_srcs(body, base):
-    """Adresy plików JS dołączonych do strony (tylko ten sam host)."""
-    host = urlsplit(base).netloc
-    out = []
-    for ref in re.findall(r"""<script[^>]+src\s*=\s*["']([^"']+)""", body, re.I):
-        u = urlsplit(ref)
-        if u.scheme and u.netloc and u.netloc != host:
-            continue
-        full = urljoin(base + "/", ref)
-        if full not in out:
-            out.append(full)
-    return out
+def _origin(url):
+    """Jeden punkt HTTP(S), bez danych logowania i niejednoznacznych postaci adresu."""
+    if not url or len(url) > 8192 or "\\" in url or any(ord(c) <= 32 or ord(c) == 127 for c in url):
+        return None
+    try:
+        u = urlsplit(url)
+        if (u.scheme not in ("http", "https") or not u.hostname or not u.netloc.isascii()
+                or "@" in u.netloc or "%" in u.netloc or u.port == 0):
+            return None
+        return u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80)
+    except ValueError:
+        return None
 
 
-def scan_client_code(base, main_body, max_js=12, mask=True):
+def _local_url(base, ref):
+    """Zasoby i przekierowania muszą zachować protokół, host i port strony."""
+    if not ref or len(ref) > 4096:
+        return None
+    try:
+        url = urljoin(base, ref)
+        target = _origin(url)
+        if not target or target != _origin(base):
+            return None
+        u = urlsplit(url)
+        return urlunsplit((u.scheme, urlsplit(base).netloc, u.path or "/", u.query, ""))
+    except ValueError:
+        return None
+
+
+# Znak < zaczyna następny znacznik, także gdy poprzedni nie był domknięty.
+_TAG = re.compile(r"<(a|script|link)\b([^<>]{0,8192})>", re.I)
+_REF = re.compile(r"""(?:^|\s)(href|src|action)\s*=\s*["']([^"'<>]{1,4096})["']""", re.I)
+MAX_JS = 12
+
+
+def _tag_refs(body, tags):
+    for tag in _TAG.finditer(body):
+        name = tag[1].lower()
+        if name in tags:
+            for attr in _REF.finditer(tag[2]):
+                if attr[1].lower() == ("src" if name == "script" else "href"):
+                    yield attr[2]
+                    break
+
+
+def _script_srcs(body, base, limit=MAX_JS):
+    """Ładujemy tylko zasoby z tego samego protokołu, adresu i portu."""
+    out = {}
+    if limit > 0:
+        for ref in _tag_refs(body, {"script"}):
+            full = _local_url(base + "/", ref)
+            if full:
+                out[full] = None
+                if len(out) >= limit:
+                    break
+    return list(out)
+
+
+def scan_client_code(base, main_body, max_js=MAX_JS, mask=True):
     """Szuka w HTML strony i w jej plikach JS: (1) zaszytych kluczy/tokenów, (2) endpointów z action=.
     Zwraca (findings, endpoints, n_req). Pobiera tylko pliki JS strony – żadnych zapytań zgadywanych."""
     sources = [("/", main_body)]
     n_req = 0
-    for url in _script_srcs(main_body, base)[:max_js]:
+    for url in _script_srcs(main_body, base, max_js):
         r = fetch(url)
         n_req += 1
         if r and r.get("body"):

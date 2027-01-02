@@ -8,6 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ## [Unreleased]
 
+### Security
+
+- Script links must keep the original HTTP or HTTPS scheme, host and port. Invalid links and duplicates are skipped.
+
 ## [0.27.1] - 2026-12-24
 
 **Clearer name of the new subdomains option.**
