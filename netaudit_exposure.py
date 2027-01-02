@@ -54,11 +54,11 @@ def raw(url, limit=64 * 1024, timeout=6):
 
 
 MASK = "••••••"
-_ASSIGN = re.compile(r"""(?<![\w-])([\w-]{1,128})(?:["']?\])?["']?[ \t]*(=>|[:=,])[ \t]*""")
+_ASSIGN = re.compile(r"""(?<![\w-])([\w-]{1,128})(?:["']?\])*["']?\s*(=>|[:=,])[^\S\r\n]*""")
 # Wartość w następnym wierszu (YAML, PHP, sformatowany JSON), o ile ten wiersz nie jest kolejnym polem.
-_NEXT_LINE = re.compile(r"""\r?\n[ \t]*(?=[^\s#])(?!["']?[\w.-]{1,128}["']?[ \t]*(?:=>|:(?:\s|\Z)|=[^=\s]))(?![{}<])""")
+_NEXT_LINE = re.compile(r"""(?:[^\S\r\n]*\r?\n)+[^\S\r\n]*(?=[^\s#])(?!["']?[\w.-]{1,128}["']?[ \t]*(?:=>|:(?:\s|\Z)|=[^=\s]))(?![}<]|\{\s*(?:["'}]|\Z))""")
 _SENSITIVE = re.compile(r"pass|pwd|secret|token|(?:api|access|private)[_-]?key|connectionstring|auth|credential|validationkey|decryptionkey", re.I)
-_VALUE = re.compile(r""""(?:[^"\\]|\\.)*(?:"|\\?\Z)|'(?:[^'\\]|\\.)*(?:'|\\?\Z)|[^'"\r\n][^\r\n]*""", re.S)
+_VALUE = re.compile(r""""(?:[^"\\\r\n]|\\[^\r\n])*(?:"|\\?(?=[\r\n]|\Z))|'(?:[^'\\\r\n]|\\[^\r\n])*(?:'|\\?(?=[\r\n]|\Z))|[^'"\r\n][^\r\n]*""")
 _SCALAR = re.compile(r"""[^\r\n,}]+(?=,\s*["'][\w-]{1,128}["']\s*:|})""")
 
 

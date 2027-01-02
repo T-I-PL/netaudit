@@ -29,3 +29,12 @@ def test_value_in_the_next_line_is_masked(before, after):
                                   "password:\n\nuser: app", "password:\n# a comment"])
 def test_next_field_is_not_taken_for_the_value(text):
     assert exq.redact(text).endswith(text.split("\n")[-1])
+
+
+@pytest.mark.parametrize("text", [
+    'password: "cut off by the preview limit\ntoken: "not-a-real-one"', "password: 'open\ntoken: 'not-a-real-one'",
+    'path_token: "C:\\"\ntoken: "not-a-real-one"', "'password'\n  => 'not-a-real-one',", '"password"\n: "not-a-real-one"',
+    "password:\n\n  not-a-real-one", "password =\n  {noop}not-a-real-one", 'cfg[db[password]] = "not-a-real-one"',
+])
+def test_value_masked_before_stays_masked(text):
+    assert "not-a-real-one" not in exq.redact(text)
