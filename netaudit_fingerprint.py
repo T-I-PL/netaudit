@@ -238,9 +238,14 @@ def _host_name(name):
         return name if ok else None
 
 
+def encode_url(ref, encoding="utf-8"):
+    """Odnośnik bez spacji na brzegach; znaki spoza ASCII i spacje zakodowane tak, jak robi to przeglądarka."""
+    return quote(ref.strip(" \t\r\n\f"), safe=string.punctuation, encoding=encoding, errors="replace")
+
+
 def _location(headers):
-    """Pierwszy nagłówek Location; znaki spoza ASCII i spacje zakodowane tak, jak robi to przeglądarka."""
-    return quote((headers.get("Location") or "").strip(" \t"), safe=string.punctuation, encoding="iso-8859-1", errors="replace")
+    """Pierwszy nagłówek Location (http.client odczytuje nagłówki jako ISO-8859-1)."""
+    return encode_url(headers.get("Location") or "", "iso-8859-1")
 
 
 def redirect_target(resp):

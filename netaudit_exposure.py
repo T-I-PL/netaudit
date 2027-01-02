@@ -12,15 +12,16 @@ Lekki test (ok. 25–35 zapytań na stronę), bezpieczny także dla urządzeń w
 Każde znalezisko jest potwierdzane treścią odpowiedzi, a nie samym kodem 200 – strony zwracające 200 na wszystko
 („miękkie 404”) nie dają fałszywych alarmów.
 """
+import html
 import re
 import threading
 import uuid
-from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 import urllib.error
 import urllib.request
 
-from netaudit_fingerprint import UA, _ctx, fetch
+from netaudit_fingerprint import UA, _ctx, _local_url, encode_url, fetch
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -188,35 +189,6 @@ def _mask_secret(v):
     return (v[:4] + "…" + "•" * 6) if len(v) >= 8 else "•" * 6
 
 
-def _origin(url):
-    """Jeden punkt HTTP(S), bez danych logowania i niejednoznacznych postaci adresu."""
-    if not url or len(url) > 8192 or "\\" in url or any(ord(c) <= 32 or ord(c) == 127 for c in url):
-        return None
-    try:
-        u = urlsplit(url)
-        if (u.scheme not in ("http", "https") or not u.hostname or not u.netloc.isascii()
-                or "@" in u.netloc or "%" in u.netloc or u.port == 0):
-            return None
-        return u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80)
-    except ValueError:
-        return None
-
-
-def _local_url(base, ref):
-    """Zasoby i przekierowania muszą zachować protokół, host i port strony."""
-    if not ref or len(ref) > 4096:
-        return None
-    try:
-        url = urljoin(base, ref)
-        target = _origin(url)
-        if not target or target != _origin(base):
-            return None
-        u = urlsplit(url)
-        return urlunsplit((u.scheme, urlsplit(base).netloc, u.path or "/", u.query, ""))
-    except ValueError:
-        return None
-
-
 # Znak < zaczyna następny znacznik, także gdy poprzedni nie był domknięty.
 _TAG = re.compile(r"<(a|script|link)\b([^<>]{0,8192})>", re.I)
 _REF = re.compile(r"""(?:^|\s)(href|src|action)\s*=\s*["']([^"'<>]{1,4096})["']""", re.I)
@@ -238,7 +210,7 @@ def _script_srcs(body, base, limit=MAX_JS):
     out = {}
     if limit > 0:
         for ref in _tag_refs(body, {"script"}):
-            full = _local_url(base + "/", ref)
+            full = _local_url(base + "/", encode_url(html.unescape(ref)))
             if full:
                 out[full] = None
                 if len(out) >= limit:
