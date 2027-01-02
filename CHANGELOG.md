@@ -21,6 +21,7 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 ### Naprawiono
 
 - Angielska wersja nie tłumaczy już polskich słów w nazwach hostów, na przykład `nowe.example.com`.
+- Skaner sprawdza też skrypty strony, których adres zawiera spacje, polskie znaki albo zapis `&amp;`, oraz skrypty ze zminifikowanych stron bez odstępów między atrybutami.
 
 ## [0.27.1] - 2026-12-24
 
