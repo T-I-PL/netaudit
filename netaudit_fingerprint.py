@@ -16,6 +16,7 @@ import concurrent.futures as cf
 import ipaddress
 import json
 import re
+import shlex
 import ssl
 import string
 import threading
@@ -263,6 +264,12 @@ def _origin_text(target):
     scheme, host, port = target
     default = port == (443 if scheme == "https" else 80)
     return f"{scheme}://" + (f"[{host}]" if ":" in host else host) + ("" if default else f":{port}")
+
+
+def shell_url(url):
+    """Adres jako jeden argument polecenia do wklejenia w terminalu. Nazwę pliku ustala badany serwer, dlatego apostrofy,
+    odwrotne ukośniki, spacje i znaki sterujące są też kodowane procentowo (fish inaczej niż bash czyta \\' w apostrofach)."""
+    return shlex.quote(quote(url, safe=":/?#[]@!$&()*+,;=~%", errors="replace"))
 
 
 class _Response(urllib.request.HTTPErrorProcessor):

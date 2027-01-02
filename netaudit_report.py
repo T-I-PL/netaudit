@@ -10,6 +10,7 @@ import re
 
 import netaudit_brand as brand
 from netaudit import SEV, SEV_RANK, host_label
+from netaudit_fingerprint import shell_url
 from netaudit_i18n import NT, T, T_html
 
 E = html.escape
@@ -525,10 +526,19 @@ def _target(f, hosts):
     return f.get("site") or h.get("target_name") or f["ip"]
 
 
+_SAVED_CURL = re.compile(r"curl -g?sk( -D- -o-)? '(https?://.*)' (\| (?:head -30|grep -nE '[^']*'))", re.S)
+
+
+def _saved_command(cmd):
+    """Polecenie zapisane w skanie. Starsze wersje wstawiały adres w apostrofy bez zabezpieczenia, więc składamy je od nowa."""
+    m = _SAVED_CURL.fullmatch(cmd)
+    return f"curl -gsk{m[1] or ''} {shell_url(m[2])} {m[3]}" if m else cmd
+
+
 def verify_for(f, hosts):
     """Polecenia, którymi można samodzielnie potwierdzić znalezisko."""
     if f.get("verify"):
-        return list(f["verify"])
+        return [_saved_command(c) for c in f["verify"]]
     t = _target(f, hosts)
     port = str(f.get("port") or "-")
     num = port.split("/")[0] if port[:1].isdigit() else ""
