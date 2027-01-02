@@ -13,7 +13,7 @@ Format pliku: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracj
 - Skaner pobiera tylko skrypty z tego samego adresu co badana strona: z tym samym protokołem, hostem i portem. Pliki lokalne, inne hosty i błędne odnośniki pomija.
 - Wbudowane testy stron podążają za przekierowaniami tylko w obrębie tego samego protokołu, hosta i portu, najwyżej pięć razy. Aby sprawdzić stronę pod innym adresem, dodaj ten adres do celów.
 - Polecenia „Sprawdź sam” z raportu traktują adres jako zwykły tekst. Złośliwa nazwa pliku na badanym serwerze nie uruchomi już własnego polecenia na komputerze osoby, która je wklei. Dotyczy to też wcześniej zapisanych skanów, ale gotowe pliki HTML trzeba utworzyć ponownie.
-- Raport maskuje całą wartość hasła, także gdy zawiera ona przecinki, średniki, spacje lub cudzysłowy poprzedzone ukośnikiem.
+- Raport nie ucina już maskowania hasła na przecinku, średniku, spacji ani na cudzysłowie poprzedzonym ukośnikiem. Hasła zapisane w kilku wierszach lub sklejane z części nadal mogą być widoczne częściowo. Wcześniej zapisane skany się nie zmieniają, trzeba je wykonać ponownie.
 
 ### Dodano
 

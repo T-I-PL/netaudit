@@ -38,3 +38,14 @@ def test_next_field_is_not_taken_for_the_value(text):
 ])
 def test_value_masked_before_stays_masked(text):
     assert "not-a-real-one" not in exq.redact(text)
+
+
+@pytest.mark.parametrize("value", ["'Abc=not-a-real-one'", '"Abc: not-a-real-one"', "'Abc=>not-a-real-one'"])
+def test_quoted_value_in_the_next_line_is_not_taken_for_a_field(value):
+    q = value[0]
+    assert exq.redact(f"'password' =>\n  {value},\n'user' => 'app'") == f"'password' =>\n  {q}{MASK}{q},\n'user' => 'app'"
+
+
+def test_only_a_real_object_is_left_to_its_fields():
+    assert "not-a-real-one" not in exq.redact('"password": {not-a-real-one}')
+    assert exq.redact('"auth": { "user": "app", "password": "x" }') == '"auth": { "user": "app", "password": "' + MASK + '" }'

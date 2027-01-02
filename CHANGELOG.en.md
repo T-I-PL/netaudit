@@ -13,7 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 - The scanner loads only scripts that share the scanned page's scheme, host and port. Local files, other hosts and malformed links are skipped.
 - The built-in page tests follow redirects only within the same scheme, host and port, up to five times. To check a page at another address, add that address to the targets.
 - The “Verify yourself” commands in the report treat the address as plain text. A malicious file name on a scanned server can no longer run its own command on the computer of the person who pastes it. This also covers scans saved earlier, but HTML files created before need to be generated again.
-- The report masks the whole password value, including one with commas, semicolons, spaces or escaped quotes.
+- Password masking in the report no longer stops at a comma, semicolon, space or escaped quote. Passwords that span several lines or are joined from parts may still be partly visible. Saved scans do not change; run them again.
 
 ### Added
 
