@@ -10,7 +10,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning:
 
 ### Security
 
-- Script links must keep the original HTTP or HTTPS scheme, host and port. Invalid links and duplicates are skipped.
+- The scanner loads only scripts that share the scanned page's scheme, host and port. Local files, other hosts and malformed links are skipped.
+- The scanner follows redirects only within the same scheme, host and port, up to five times. To check a page at another address, add that address to the targets.
+
+### Added
+
+- The report and the scan log show when a page redirects to an address the scan did not cover. If it is your site, the program suggests what to add to the targets or ports.
 
 ## [0.27.1] - 2026-12-24
 
