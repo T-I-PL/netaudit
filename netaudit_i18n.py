@@ -72,9 +72,13 @@ def _load():
         if k.startswith("\n") and k.strip() and k.lstrip("\n") not in _cat:
             _cat[k.lstrip("\n")] = _cat[k].lstrip("\n")
     parts = []
-    for k in sorted(_cat, key=len, reverse=True):
+    names = r"(?<![^\W_])(?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]*(?![^\W_])"      # nazwy hostów zostają bez zmian
+    for k in sorted(_cat, key=lambda k: (" " in k, len(k)), reverse=True):
         if len(k) < 2:
             continue
+        if names and " " not in k:
+            parts.append(names)
+            names = None
         p = re.escape(k)
         if k[0].isalnum():
             p = r"(?<![^\W_])" + p

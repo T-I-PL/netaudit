@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+import netaudit_exposure as exq
 import netaudit_fingerprint as fp
 import netaudit_i18n as i18n
 import netaudit_report as rep
@@ -36,6 +37,12 @@ def host(name, *ports, ip="192.0.2.10"):
     ("javascript:alert(1)", None),
     ("file:///etc/passwd", None),
     ("", None),
+    ("http://10.0.0.1-254/", None),                       # nmap would read these as address ranges
+    ("http://1-254.1-254.0-255.1-254/", None),
+    ("http://2130706433/", None),
+    ("http://127.0.0.0x1/", None),
+    ("http://-oX.example.com/", None),
+    ("https://xn--d1acufc.example/", ("https", "xn--d1acufc.example", 443)),
 ])
 def test_only_a_valid_address_is_taken_from_the_header(location, target):
     assert fp.redirect_target(resp(location)) == target
@@ -68,6 +75,80 @@ def test_known_host_with_a_port_missing_from_the_results(name):
     assert "portu 8443" in f["detail"] and "do celów" not in f["detail"]
 
 
+def test_address_from_a_target_network_is_in_scope():
+    f, = fp.redirect_findings({"a": host("", 80)}, {"a": [("80/tcp", ("http", "192.0.2.77", 80))]}, ["192.0.2.0/24"])
+    assert "portu 80." in f["detail"] and "do celów" not in f["detail"]
+
+
+def test_host_names_are_not_translated(monkeypatch):
+    out = fp.redirect_findings({"a": host("", 80)}, {"a": [("80/tcp", ("https", "nowe.porty.example.com", 443))]})
+    monkeypatch.setattr(i18n, "lang", lambda: "en")
+    once = i18n.T(out[0]["detail"])
+    assert once.startswith("https://nowe.porty.example.com – ports") and once.endswith(": nowe.porty.example.com")
+    assert i18n.T(once) == once
+
+
+def serve(monkeypatch, page):
+    """A local server: page(path) -> (status, [(header, value)], body)."""
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            status, headers, body = page(self.path)
+            self.send_response(status)
+            for k, v in headers:
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, args=(.02,), daemon=True).start()
+    return srv
+
+
+@pytest.mark.parametrize("location", ["/", "/\u00c5\u00bc", "https://shop.example.com/", "http://[::1"])
+def test_no_redirect_hides_an_exposed_file(monkeypatch, location):
+    """A redirect loop or a malformed header must not switch off the remaining checks of the page."""
+    def page(path):
+        if path == "/.env":
+            return 200, [("Content-Type", "text/plain")], b"APP_ENV=production\nDB_PASSWORD=not-a-real-one\n"
+        return (302, [("Location", location)], b"") if path == "/" else (404, [], b"")
+    srv = serve(monkeypatch, page)
+    try:
+        found = exq.check(f"http://127.0.0.1:{srv.server_port}")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert any("/.env" in f["detail"] for f in found)
+
+
+def test_non_ascii_redirect_is_followed_and_the_log_has_no_query(monkeypatch):
+    srv = serve(monkeypatch, lambda path: (302, [("Location", "/\u00c5\u00bc?token=secret")], b"") if path == "/"
+                else (200, [], path.encode()))
+    log = []
+    try:
+        url = f"http://127.0.0.1:{srv.server_port}"
+        assert fp.fetch(url)["body"] == "/%C5%BC?token=secret"
+        fp.fingerprint_url(url, log)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert f"przekierowanie na {url}/%C5%BC," in log[0] and "secret" not in log[0]
+
+
+def test_fetch_and_notice_use_the_same_location_header(monkeypatch):
+    srv = serve(monkeypatch, lambda path: (302, [("Location", "https://shop.example.com/"), ("Location", "/x")], b""))
+    try:
+        r = fp.fetch(f"http://127.0.0.1:{srv.server_port}")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert fp.redirect_target(r) == ("https", "shop.example.com", 443)
+
+
 def test_english_text_and_report_advice(monkeypatch):
     hosts = {"a": host("www.example.com", 80)}
     out = fp.redirect_findings(hosts, {"a": [("80/tcp", ("https", "shop.example.com", 443)),
@@ -83,19 +164,7 @@ def test_english_text_and_report_advice(monkeypatch):
 
 
 def test_redirect_is_logged_and_not_followed(monkeypatch):
-    monkeypatch.setenv("no_proxy", "127.0.0.1")
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(302)
-            self.send_header("Location", "https://shop.example.com/login?token=secret")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-        def log_message(self, *args):
-            pass
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=srv.serve_forever, args=(.02,), daemon=True).start()
+    srv = serve(monkeypatch, lambda path: (302, [("Location", "https://shop.example.com/login?token=secret")], b""))
     try:
         hosts = {"127.0.0.1": host("", srv.server_port, ip="127.0.0.1")}
         log, redirects = [], {}

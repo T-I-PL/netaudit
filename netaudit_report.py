@@ -337,7 +337,7 @@ FIXES = [
      "Zamknij porty, które nie muszą być publiczne. Podatności wg Shodana wynikają z wersji w banerach – potwierdź je "
      "i załataj; po zmianach Shodan zaktualizuje dane przy kolejnym skanie."),
     (r"^Strona przekierowuje na inny adres",
-     "Odwiedzający trafiają na inną stronę niż ta, którą sprawdził skaner. Skaner nie przechodzi pod obce adresy, "
+     "Odwiedzający trafiają na inną stronę niż ta, którą sprawdził skaner. Przy rozpoznawaniu strony skaner nie przechodzi pod obce adresy, "
      "żeby nie badać serwerów spoza zakresu skanu.",
      "Jeśli strona docelowa należy do Ciebie, dodaj jej adres do celów i uruchom skan ponownie. Jeśli nie znasz tego "
      "adresu, sprawdź konfigurację przekierowania na serwerze."),

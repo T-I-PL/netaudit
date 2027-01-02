@@ -57,7 +57,7 @@ def test_redirect_within_the_same_origin(web_server):
 
 def test_redirect_depth_and_scheme(web_server):
     base, seen = web_server({"/": (302, {"Location": "/"}, b"")})
-    assert fp.fetch(base) is None
+    assert fp.fetch(base)["status"] == 302         # the last redirect, so the other checks of the page still run
     assert len(seen) == 6
     assert fp.fetch("file:///example.html") is None
     assert fp._local_url("https://example.com", "http://example.com/") is None
