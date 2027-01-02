@@ -13,6 +13,7 @@ Każde znalezisko jest potwierdzane treścią odpowiedzi, a nie samym kodem 200 
 („miękkie 404”) nie dają fałszywych alarmów.
 """
 import html
+import json
 import re
 import threading
 import uuid
@@ -52,15 +53,58 @@ def raw(url, limit=64 * 1024, timeout=6):
             "body": data.decode("utf-8", errors="replace"), "headers": {k.lower(): v for k, v in headers.items()}}
 
 
-SECRET_LINE = re.compile(r"""((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"""
-                         r"""connectionstring|db_pass\w*|auth\w*|credentials?|validationkey|decryptionkey)\w*(?:["']?\])*["']?\s*(?:=>|[:=,])\s*)"""
-                         r"""(?:"([^"\n]+)"|'([^'\n]+)'|([^"'\s<,;)}]+))""", re.I)
-# Wartość w cudzysłowie maskujemy w całości (także ze spacjami), cudzysłowy zostają dla czytelności.
+MASK = "••••••"
+_ASSIGN = re.compile(r"""(?<![\w-])([\w-]{1,128})(?:["']?\])*["']?\s*(=>|[:=,])[^\S\r\n]*""")
+# Wartość w następnym wierszu (YAML, PHP, sformatowany JSON), o ile ten wiersz nie jest kolejnym polem.
+_NEXT_LINE = re.compile(r"""(?:[^\S\r\n]*\r?\n)+[^\S\r\n]*(?=[^\s#])(?!(?:"[\w.-]{1,128}"|'[\w.-]{1,128}'|[\w.-]{1,128})[ \t]*(?:=>|:(?:\s|\Z)|=[^=\s]))(?![}<]|\{\s*(?:["'}]|\Z))""")
+_SENSITIVE = re.compile(r"pass|pwd|secret|token|(?:api|access|private)[_-]?key|connectionstring|auth|credential|validationkey|decryptionkey", re.I)
+_VALUE = re.compile(r""""(?:[^"\\\r\n]|\\[^\r\n])*(?:"|\\?(?=[\r\n]|\Z))|'(?:[^'\\\r\n]|\\[^\r\n])*(?:'|\\?(?=[\r\n]|\Z))|[^'"\r\n][^\r\n]*""")
+_OBJECT = re.compile(r"""\{\s*(?:["'}]|\Z)""")
+_SCALAR = re.compile(r"""[^\r\n,}]+(?=,\s*["'][\w-]{1,128}["']\s*:|})""")
 
 
-def _mask_line_value(m):
-    q = '"' if m.group(2) is not None else "'" if m.group(3) is not None else ""
-    return m.group(1) + q + "••••••" + q
+def _assignments(text):
+    """Maskuj wartości przed skróceniem tekstu, także gdy urywa je limit odczytu."""
+    parts, pos = [], 0
+    quotes = ('"', "'")
+    for m in _ASSIGN.finditer(text):
+        if m.start() < pos:
+            continue
+        key, sep = m.groups()
+        below = _NEXT_LINE.match(text, m.end())
+        start = below.end() if below else m.end()
+        if start == len(text):
+            break
+        before = text[m.start() - 1] if m.start() else ""
+        field = sep == ":" and before in quotes
+        if not _SENSITIVE.search(key):
+            continue
+        # W obiekcie JSON maskuj osobne pola, a w tablicy całą wartość.
+        if field and _OBJECT.match(text, start):
+            continue
+        quote = ""
+        if field and text[start] == "[":
+            try:
+                _, end = json.JSONDecoder().raw_decode(text, start)
+            except (ValueError, RecursionError):
+                end = len(text)
+        else:
+            value = _SCALAR.match(text, start) if field and text[start] not in quotes else None
+            value = value or _VALUE.match(text, start)
+            if not value:
+                continue
+            end = value.end()
+            if text[start] in quotes:
+                quote = text[start]
+                if sep == "=" and end < len(text) and text[end] not in " \t\r\n,;}>)/#":
+                    # Sklejone fragmenty wartości, np. w zmiennej środowiskowej.
+                    end = re.compile(r"[^\r\n]*").match(text, end).end()
+                elif value[0] in ('""', "''"):
+                    continue
+        parts.extend((text[pos:start], quote + MASK + quote))
+        pos = end
+    parts.append(text[pos:])
+    return "".join(parts)
 
 
 def redact(text, mask=True):
@@ -69,7 +113,7 @@ def redact(text, mask=True):
     który chce zobaczyć, jakie hasło faktycznie wyciekło; raport dostaje wtedy wyraźne ostrzeżenie."""
     if not mask:
         return text
-    text = SECRET_LINE.sub(_mask_line_value, text)
+    text = _assignments(text)
     text = re.sub(r"^([\w.@-]+):(\$apr1\$|\$2[aby]\$|\{SHA\})?[./0-9A-Za-z$+=]{8,}$", r"\1:••••••", text, flags=re.M)
     text = re.sub(r"(<(?:password|pass|pwd|secret|key|token)[^>]*>)[^<]+(</)", r"\1••••••\2", text, flags=re.I)
     text = re.sub(r"(-----BEGIN [A-Z ]*PRIVATE KEY-----).*?(-----END)", r"\1 •••••• \2", text, flags=re.S)
