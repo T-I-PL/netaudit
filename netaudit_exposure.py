@@ -55,6 +55,8 @@ def raw(url, limit=64 * 1024, timeout=6):
 
 MASK = "••••••"
 _ASSIGN = re.compile(r"""(?<![\w-])([\w-]{1,128})(?:["']?\])?["']?[ \t]*(=>|[:=,])[ \t]*""")
+# Wartość w następnym wierszu (YAML, PHP, sformatowany JSON), o ile ten wiersz nie jest kolejnym polem.
+_NEXT_LINE = re.compile(r"""\r?\n[ \t]*(?=[^\s#])(?!["']?[\w.-]{1,128}["']?[ \t]*(?:=>|:(?:\s|\Z)|=[^=\s]))(?![{}<])""")
 _SENSITIVE = re.compile(r"pass|pwd|secret|token|(?:api|access|private)[_-]?key|connectionstring|auth|credential|validationkey|decryptionkey", re.I)
 _VALUE = re.compile(r""""(?:[^"\\]|\\.)*(?:"|\\?\Z)|'(?:[^'\\]|\\.)*(?:'|\\?\Z)|[^'"\r\n][^\r\n]*""", re.S)
 _SCALAR = re.compile(r"""[^\r\n,}]+(?=,\s*["'][\w-]{1,128}["']\s*:|})""")
@@ -68,7 +70,8 @@ def _assignments(text):
         if m.start() < pos:
             continue
         key, sep = m.groups()
-        start = m.end()
+        below = _NEXT_LINE.match(text, m.end())
+        start = below.end() if below else m.end()
         if start == len(text):
             break
         before = text[m.start() - 1] if m.start() else ""

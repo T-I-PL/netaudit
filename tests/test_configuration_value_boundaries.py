@@ -15,3 +15,17 @@ def test_escaped_quotes_and_adjacent_values():
     assert exq.redact('{"password":1234,"user":"app"}') == '{"password":' + MASK + ',"user":"app"}'
     assert exq.redact(r'{"password": "begin\"end", "user": "app"}') == '{"password": "' + MASK + '", "user": "app"}'
     assert exq.redact(r"pwd='begin\'end'") == "pwd='" + MASK + "'"
+
+
+@pytest.mark.parametrize("before, after", [
+    ("password:\n  ", "\nuser: app"), ('"password":\n    "', '",\n"user": "app"'), ("'password' =>\r\n    '", "',\n'user' => 'app'"),
+    ("define('DB_PASSWORD',\n  '", "');"), ("$password =\n  '", "';"),
+])
+def test_value_in_the_next_line_is_masked(before, after):
+    assert exq.redact(before + "not-a-real-one" + after) == before + MASK + after
+
+
+@pytest.mark.parametrize("text", ["DB_PASSWORD=\nDB_USER=app", "auth:\n  user: app\n  host: db", "'auth' => [\n  'user' => 'app'",
+                                  "password:\n\nuser: app", "password:\n# a comment"])
+def test_next_field_is_not_taken_for_the_value(text):
+    assert exq.redact(text).endswith(text.split("\n")[-1])
